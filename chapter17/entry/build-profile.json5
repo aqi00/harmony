@@ -8,7 +8,7 @@
     },
     "sourceOption": {
       "workers": [
-        "./src/main/ets/reader/DjvuWorker.ets"
+        "./src/main/ets/djvu/DjvuWorker.ets"
       ]
     },
     "externalNativeOptions": {

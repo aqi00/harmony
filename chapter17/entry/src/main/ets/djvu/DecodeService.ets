@@ -25,7 +25,7 @@ export class DecodeService {
 
   constructor() {
     console.info('DecodeService constructor begin ')
-    this.worker = new worker.ThreadWorker('../reader/DjvuWorker.ets');
+    this.worker = new worker.ThreadWorker('../djvu/DjvuWorker.ets');
     console.info('DecodeService constructor 1 ')
     this.worker.onmessage = (e: MessageEvents) => {
       this.onWorkerMessage(e.data as WorkerResponse);

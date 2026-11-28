@@ -57,6 +57,27 @@ struct Index {
       }.padding({top: 3, bottom: 3})
 
       Row() {
+        Button('CHM阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/ChmReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
+        Button('MD阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/MdReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
+        Button('FB2阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/Fb2ReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
         Button('DOCX阅读器').fontSize(16).layoutWeight(1)
           .onClick(() => {
             this.router.pushUrl({ url: 'pages/DocxReaderPage' })
@@ -64,9 +85,37 @@ struct Index {
       }.padding({top: 3, bottom: 3})
 
       Row() {
-        Button('CHM阅读器').fontSize(16).layoutWeight(1)
+        Button('XLSX阅读器').fontSize(16).layoutWeight(1)
           .onClick(() => {
-            this.router.pushUrl({ url: 'pages/ChmReaderPage' })
+            this.router.pushUrl({ url: 'pages/XlsxReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
+        Button('PPTX阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/PptxReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
+        Button('MHT阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/MhtReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
+        Button('CAJ阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/CajReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
+        Button('OFD阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/OfdReaderPage' })
           })
       }.padding({top: 3, bottom: 3})
 

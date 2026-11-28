@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:,">
+<title>CAJ Viewer</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    background: #525659;
+    font-family: system-ui, -apple-system, "HarmonyOS Sans SC", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #viewer {
+    min-height: 100%;
+    padding: 6px 0 24px;
+  }
+  .page {
+    width: calc(100% - 16px);
+    margin: 8px auto;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+    overflow: hidden;
+    position: relative;
+  }
+  .page canvas {
+    display: block;
+    width: 100% !important;
+    height: auto !important;
+  }
+  .page .placeholder {
+    color: #c7cbd1;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    inset: 0;
+  }
+  #overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(82, 86, 89, .96);
+    color: #f4f5f7;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 24px;
+    z-index: 10;
+  }
+  #overlay.hidden { display: none; }
+  #overlay.error { background: rgba(60, 24, 24, .97); }
+  #spinner {
+    width: 34px;
+    height: 34px;
+    border: 3px solid rgba(255, 255, 255, .25);
+    border-top-color: #8ab4f8;
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+    margin-bottom: 18px;
+  }
+  #overlay.error #spinner { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #overlayText {
+    font-size: 15px;
+    line-height: 1.6;
+    text-align: center;
+    max-width: 340px;
+    word-break: break-word;
+    white-space: pre-wrap;
+  }
+  #bar {
+    width: min(240px, 70vw);
+    height: 4px;
+    background: rgba(255, 255, 255, .2);
+    border-radius: 2px;
+    margin-top: 16px;
+    overflow: hidden;
+  }
+  #barFill {
+    height: 100%;
+    width: 0;
+    background: #8ab4f8;
+    transition: width .2s ease;
+  }
+</style>
+</head>
+<body>
+<div id="viewer"></div>
+<div id="overlay">
+  <div id="spinner"></div>
+<!--  <div id="overlayText">正在准备…</div>-->
+  <div id="overlayText">请选择CAJ文件，或者打开样例CAJ</div>
+  <div id="bar"><div id="barFill"></div></div>
+</div>
+
+<script type="module">
+import * as pdfjsLib from './pdfjs/pdf.mjs';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./pdfjs/pdf.worker.mjs', import.meta.url).href;
+
+const ERROR_CODES = [
+  'UNKNOWN', 'UNSUPPORTED_FORMAT', 'INVALID_INPUT', 'TRUNCATED_INPUT', 'LIMIT_EXCEEDED',
+  'IO', 'CANCELLED', 'RANDOM_ACCESS_REQUIRED', 'MALFORMED_PDF', 'ENCRYPTED_PDF',
+  'UNSUPPORTED_PDF_FEATURE', 'AMBIGUOUS_PDF_REPAIR', 'PDF_LIMIT_EXCEEDED',
+  'MALFORMED_CAJ', 'CAJ_LIMIT_EXCEEDED', 'MALFORMED_KDH', 'HNC8'
+];
+
+const viewer = document.getElementById('viewer');
+const overlay = document.getElementById('overlay');
+const overlayText = document.getElementById('overlayText');
+const bar = document.getElementById('bar');
+const barFill = document.getElementById('barFill');
+
+let openToken = 0;
+let pdfDoc = null;
+let pageDivs = [];
+let observer = null;
+let currentPage = 0;
+let lastProgress = -1;
+
+function bridge(method, ...args) {
+  try {
+    const api = window.cajBridge;
+    if (api && typeof api[method] === 'function') {
+      api[method](...args);
+    }
+  } catch (e) {
+    // bridge 缺失不影响页面自身运行
+  }
+}
+
+function showOverlay(text, showBar) {
+  overlay.classList.remove('hidden', 'error');
+  overlayText.textContent = text;
+  bar.style.display = showBar ? 'block' : 'none';
+}
+
+function setOverlayProgress(text, percent) {
+  overlayText.textContent = text;
+  bar.style.display = 'block';
+  barFill.style.width = Math.max(0, Math.min(100, percent)) + '%';
+}
+
+function showError(message) {
+  overlay.classList.remove('hidden');
+  overlay.classList.add('error');
+  overlayText.textContent = message;
+  bar.style.display = 'none';
+}
+
+function hideOverlay() {
+  overlay.classList.add('hidden');
+  barFill.style.width = '0';
+}
+
+function reportProgress(percent) {
+  const value = Math.max(0, Math.min(100, Math.round(percent)));
+  if (value === lastProgress) return;
+  lastProgress = value;
+  setOverlayProgress('正在转换 CAJ → PDF… ' + value + '%', value);
+  bridge('onProgress', value);
+}
+
+// 与 koodo-reader/cajUtil.ts 的 clearImpossibleOutlineCount 等价：
+// 部分 CNKI 导出把页索引表写在目录区，按目录计数会把整份文件判为损坏，
+// 清掉不可能成立的目录记录数即可让其余内容正常转换。
+const TOC_COUNT_OFFSET = 0x110;
+const TOC_RECORDS_OFFSET = 0x114;
+const TOC_RECORD_BYTES = 308;
+
+function clearImpossibleOutlineCount(input) {
+  if (input.byteLength < TOC_RECORDS_OFFSET) return input;
+  const header = new DataView(input);
+  if (header.getUint8(0) !== 0x43 || header.getUint8(1) !== 0x41 ||
+      header.getUint8(2) !== 0x4a || header.getUint8(3) !== 0x00) {
+    return input;
+  }
+  const count = header.getUint32(TOC_COUNT_OFFSET, true);
+  if (TOC_RECORDS_OFFSET + count * TOC_RECORD_BYTES <= input.byteLength) {
+    return input;
+  }
+  const repaired = input.slice(0);
+  new DataView(repaired).setUint32(TOC_COUNT_OFFSET, 0, true);
+  return repaired;
+}
+
+async function loadWasmBytes() {
+  const response = await fetch(new URL('./caj2pdf_wasm.wasm', import.meta.url), { cache: 'no-store' });
+  if (!response.ok) {
+    throw new Error('读取转换引擎失败：HTTP ' + response.status);
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function convertCaj(input) {
+  const data = new Uint8Array(clearImpossibleOutlineCount(input));
+  const wasmBytes = await loadWasmBytes();
+  let memory = null;
+  const chunks = [];
+  const imports = {
+    caj2pdf: {
+      caj2pdf_read(resource, offset, pointer, length) {
+        const start = Number(offset);
+        const view = new Uint8Array(memory.buffer, pointer, length);
+        const count = Math.max(0, Math.min(length, data.byteLength - start));
+        if (count > 0) {
+          view.set(data.subarray(start, start + count));
+        }
+        return count;
+      },
+      caj2pdf_write(pointer, length) {
+        chunks.push(new Uint8Array(memory.buffer, pointer, length).slice());
+        return length;
+      },
+      caj2pdf_flush() {
+        return 0;
+      },
+      caj2pdf_progress(done, total) {
+        const whole = Number(total);
+        if (whole > 0) {
+          reportProgress((Number(done) / whole) * 100);
+        }
+      },
+      caj2pdf_cancelled() {
+        return 0;
+      }
+    }
+  };
+  const { instance } = await WebAssembly.instantiate(wasmBytes, imports);
+  const exports = instance.exports;
+  memory = exports.memory;
+  // format=0(auto) flags=1(含书签)；限额与 koodo-reader 默认值一致
+  const status = exports.caj2pdf_convert(
+    BigInt(data.byteLength), 256 * 1024, 0, 1,
+    8n * 1024n ** 3n, 16n * 1024n ** 3n, 64n * 1024n * 1024n, 100000, 100000
+  );
+  if (status === 2 || status === 3) {
+    throw new Error('转换引擎参数无效');
+  }
+  if (status !== 0) {
+    let message = 'CAJ 转换失败';
+    try {
+      const kind = exports.caj2pdf_error_kind();
+      const text = new TextDecoder().decode(new Uint8Array(
+        memory.buffer, exports.caj2pdf_message_ptr(), exports.caj2pdf_message_len()));
+      message = (text || message) + '（' + (ERROR_CODES[kind] || ('CODE ' + kind)) + '）';
+    } catch (e) {
+      // 保留默认信息
+    }
+    throw new Error(message);
+  }
+  let total = 0;
+  for (const chunk of chunks) total += chunk.byteLength;
+  const pdf = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    pdf.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return {
+    pdf,
+    pages: exports.caj2pdf_pages_converted ? exports.caj2pdf_pages_converted() : 0
+  };
+}
+
+function resetViewer() {
+  if (observer) {
+    observer.disconnect();
+    observer = null;
+  }
+  if (pdfDoc) {
+    pdfDoc.destroy().catch(() => {});
+    pdfDoc = null;
+  }
+  pageDivs = [];
+  viewer.textContent = '';
+  currentPage = 0;
+  window.scrollTo(0, 0);
+}
+
+function viewerWidth() {
+  return Math.max(200, viewer.clientWidth - 16);
+}
+
+async function renderPage(index) {
+  const div = pageDivs[index - 1];
+  if (!div || !pdfDoc) return;
+  const width = Math.round(viewerWidth());
+  if (div.dataset.rendering === '1') return;
+  if (div.dataset.renderedWidth === String(width)) return;
+  div.dataset.rendering = '1';
+  try {
+    const page = await pdfDoc.getPage(index);
+    const base = page.getViewport({ scale: 1 });
+    const scale = width / base.width;
+    const viewport = page.getViewport({ scale });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.floor(viewport.width * dpr);
+    canvas.height = Math.floor(viewport.height * dpr);
+    const context = canvas.getContext('2d');
+    await page.render({
+      canvasContext: context,
+      viewport,
+      transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null
+    }).promise;
+    div.textContent = '';
+    div.appendChild(canvas);
+    div.style.aspectRatio = 'auto';
+    div.style.height = '';
+    div.dataset.renderedWidth = String(width);
+  } catch (e) {
+    div.dataset.rendering = '0';
+    console.warn('render page ' + index + ' failed', e);
+    return;
+  }
+  div.dataset.rendering = '0';
+}
+
+function observePages() {
+  if (observer) observer.disconnect();
+  observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        renderPage(Number(entry.target.dataset.page));
+      }
+    }
+  }, { root: null, rootMargin: '900px 0px', threshold: 0 });
+  for (const div of pageDivs) {
+    observer.observe(div);
+  }
+}
+
+async function buildPages(pdf) {
+  const first = await pdf.getPage(1);
+  const base = first.getViewport({ scale: 1 });
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const div = document.createElement('div');
+    div.className = 'page';
+    div.dataset.page = String(i);
+    div.style.aspectRatio = String(base.width / base.height);
+    const placeholder = document.createElement('div');
+    placeholder.className = 'placeholder';
+    placeholder.textContent = String(i);
+    div.appendChild(placeholder);
+    viewer.appendChild(div);
+    pageDivs.push(div);
+  }
+  observePages();
+  renderPage(1);
+}
+
+function updateVisiblePage() {
+  if (!pdfDoc || pageDivs.length === 0) return;
+  const middle = window.scrollY + window.innerHeight * 0.45;
+  let page = 1;
+  for (const div of pageDivs) {
+    if (div.offsetTop <= middle) page = Number(div.dataset.page);
+    else break;
+  }
+  if (page !== currentPage) {
+    currentPage = page;
+    bridge('onPageChanged', page, pdfDoc.numPages);
+  }
+}
+
+let scrollScheduled = false;
+window.addEventListener('scroll', () => {
+  if (scrollScheduled) return;
+  scrollScheduled = true;
+  requestAnimationFrame(() => {
+    scrollScheduled = false;
+    updateVisiblePage();
+  });
+}, { passive: true });
+
+let resizeTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    for (const div of pageDivs) {
+      div.dataset.renderedWidth = '';
+    }
+    for (const div of pageDivs) {
+      const rect = div.getBoundingClientRect();
+      if (rect.bottom > -400 && rect.top < window.innerHeight + 400) {
+        renderPage(Number(div.dataset.page));
+      }
+    }
+  }, 250);
+});
+
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+window.cajOpen = async (token) => {
+  const mine = ++openToken;
+  resetViewer();
+  lastProgress = -1;
+  bridge('onProgress', 0);
+  bridge('onStatus', '正在读取 CAJ 文件…');
+  showOverlay('正在读取 CAJ 文件…', false);
+  try {
+    const response = await fetch('/api/input.caj?token=' + token, { cache: 'no-store' });
+    if (!response.ok) {
+      throw new Error('读取 CAJ 文件失败：HTTP ' + response.status);
+    }
+    const input = await response.arrayBuffer();
+    if (mine !== openToken) return;
+    if (input.byteLength === 0) {
+      throw new Error('CAJ 文件为空或未选中');
+    }
+    bridge('onStatus', '正在转换 CAJ → PDF…');
+    setOverlayProgress('正在转换 CAJ → PDF…', 0);
+    await nextFrame();
+    const converted = await convertCaj(input);
+    if (mine !== openToken) return;
+    bridge('onProgress', 100);
+    bridge('onStatus', '正在解析 PDF…');
+    setOverlayProgress('正在解析 PDF…', 100);
+    await nextFrame();
+    const pdf = await pdfjsLib.getDocument({
+      data: converted.pdf,
+      cMapUrl: new URL('./pdfjs/cmaps/', import.meta.url).href,
+      cMapPacked: true,
+      standardFontDataUrl: new URL('./pdfjs/standard_fonts/', import.meta.url).href,
+      isEvalSupported: false
+    }).promise;
+    if (mine !== openToken) {
+      pdf.destroy().catch(() => {});
+      return;
+    }
+    pdfDoc = pdf;
+    bridge('onStatus', '正在排版…');
+    setOverlayProgress('正在排版…', 100);
+    await nextFrame();
+    await buildPages(pdf);
+    hideOverlay();
+    bridge('onStatus', '已加载 ' + pdf.numPages + ' 页');
+    bridge('onPageChanged', 1, pdf.numPages);
+    bridge('onDone', pdf.numPages);
+  } catch (error) {
+    if (mine !== openToken) return;
+    const message = (error && error.message) ? error.message : String(error);
+    bridge('onStatus', '加载失败');
+    bridge('onError', message);
+    showError(message);
+  }
+};
+
+function notifyReady() {
+  bridge('onReady');
+}
+
+if (document.readyState === 'complete') {
+  notifyReady();
+} else {
+  window.addEventListener('load', notifyReady, { once: true });
+}
+</script>
+</body>
+</html>

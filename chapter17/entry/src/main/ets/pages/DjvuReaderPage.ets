@@ -9,9 +9,9 @@ import common from '@ohos.app.ability.common';
 import display from '@ohos.display';
 import image from '@ohos.multimedia.image';
 
-import { DecodeService } from '../reader/DecodeService';
-import { FileUtil } from '../reader/FileUtil';
-import { RenderConst } from '../reader/RenderConst';
+import { DecodeService } from '../djvu/DecodeService';
+import { FileUtil } from '../djvu/FileUtil';
+import { RenderConst } from '../djvu/RenderConst';
 
 const TAG = 'DjvuRenderPage';
 

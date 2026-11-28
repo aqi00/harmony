@@ -363,8 +363,7 @@ struct ChmReaderPage {
     Column() {
       Row({ space: 8 }) {
         Button('打开CHM文件')
-          .fontSize(13)
-          .layoutWeight(1)
+          .fontSize(14)
           .height(34)
           .backgroundColor(BRAND)
           .fontColor(Color.White)
@@ -372,14 +371,14 @@ struct ChmReaderPage {
             this.chooseBook();
           });
         Button('文本CHM')
-          .fontSize(13)
+          .fontSize(14)
           .layoutWeight(1)
           .height(34)
           .backgroundColor('#FFFFFF')
           .fontColor(TEXT_PRIMARY)
           .onClick(() => this.openSample(SAMPLE_TEXT_CHM));
         Button('图文CHM')
-          .fontSize(13)
+          .fontSize(14)
           .layoutWeight(1)
           .height(34)
           .backgroundColor('#FFFFFF')
@@ -392,7 +391,7 @@ struct ChmReaderPage {
 
       Row({ space: 8 }) {
         Button('目录')
-          .fontSize(13)
+          .fontSize(14)
           .layoutWeight(1)
           .height(34)
           .backgroundColor(this.tocVisible ? BRAND : '#FFFFFF')
@@ -402,7 +401,7 @@ struct ChmReaderPage {
             this.tocVisible = !this.tocVisible;
           });
         Button(`字号 ${this.fontZoom}%`)
-          .fontSize(13)
+          .fontSize(14)
           .layoutWeight(1)
           .height(34)
           .backgroundColor('#FFFFFF')
@@ -426,7 +425,7 @@ struct ChmReaderPage {
         Text(this.errorMsg)
           .width('100%')
           .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .fontSize(12)
+          .fontSize(14)
           .fontColor('#B91C1C')
           .backgroundColor('#FEF2F2');
       }
@@ -468,7 +467,7 @@ struct ChmReaderPage {
                 .fontColor(TEXT_PRIMARY)
                 .layoutWeight(1);
               Button('关闭')
-                .fontSize(12)
+                .fontSize(14)
                 .height(28)
                 .backgroundColor(Color.Transparent)
                 .fontColor(BRAND)
@@ -483,7 +482,7 @@ struct ChmReaderPage {
             Text(this.title)
               .width('100%')
               .padding({ left: 16, right: 16, bottom: 8 })
-              .fontSize(12)
+              .fontSize(14)
               .fontColor(TEXT_SECONDARY)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -493,7 +492,7 @@ struct ChmReaderPage {
             if (this.tocItems.length === 0) {
               Column() {
                 Text('该 CHM 没有可用目录')
-                  .fontSize(13)
+                  .fontSize(14)
                   .fontColor(TEXT_SECONDARY);
               }
               .width('100%')
@@ -538,7 +537,7 @@ struct ChmReaderPage {
       if (this.hasBook) {
         Row() {
           Button('上一页')
-            .fontSize(13)
+            .fontSize(14)
             .height(36)
             .backgroundColor(Color.Transparent)
             .fontColor(TEXT_PRIMARY)
@@ -546,12 +545,12 @@ struct ChmReaderPage {
               this.goPage(-1);
             });
           Text(this.pageInfoText)
-            .fontSize(13)
+            .fontSize(14)
             .fontColor(TEXT_SECONDARY)
             .layoutWeight(1)
             .textAlign(TextAlign.Center);
           Button('下一页')
-            .fontSize(13)
+            .fontSize(14)
             .height(36)
             .backgroundColor(Color.Transparent)
             .fontColor(TEXT_PRIMARY)

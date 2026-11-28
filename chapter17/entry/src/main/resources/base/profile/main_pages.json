@@ -8,7 +8,14 @@
     "pages/Azw3ReaderPage",
     "pages/DjvuReaderPage",
     "pages/RtfReaderPage",
+    "pages/ChmReaderPage",
+    "pages/MdReaderPage",
+    "pages/Fb2ReaderPage",
     "pages/DocxReaderPage",
-    "pages/ChmReaderPage"
+    "pages/XlsxReaderPage",
+    "pages/PptxReaderPage",
+    "pages/MhtReaderPage",
+    "pages/CajReaderPage",
+    "pages/OfdReaderPage"
   ]
 }
