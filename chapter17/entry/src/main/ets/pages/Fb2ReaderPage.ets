@@ -139,13 +139,11 @@ struct Fb2ReaderPage {
   build() {
     Column() {
       // 按钮行
-      Row() {
-        Button('打开文件')
+      Row({space:4}) {
+        Button('打开FB2文件')
           .fontSize(16)
           .type(ButtonType.Normal)
           .enabled(!this.isLoading)
-          .layoutWeight(1)
-          .margin({ left: 4, right: 4, top: 8, bottom: 4 })
           .onClick(() => this.chooseDocument())
 
         Button('样例小说')
@@ -153,7 +151,6 @@ struct Fb2ReaderPage {
           .type(ButtonType.Normal)
           .enabled(!this.isLoading)
           .layoutWeight(1)
-          .margin({ left: 4, right: 4, top: 8, bottom: 4 })
           .onClick(() => {
             this.openFb2(this.outDir + '/' + SAMPLE_FB2);
           })
@@ -163,11 +160,11 @@ struct Fb2ReaderPage {
           .type(ButtonType.Normal)
           .enabled(!this.isLoading && this.tocItems.length > 0)
           .layoutWeight(1)
-          .margin({ left: 4, right: 4, top: 8, bottom: 4 })
           .onClick(() => {
             this.showToc = !this.showToc;
           })
       }
+      .padding({ left: 4, right: 4, top: 8, bottom: 4 })
 
       // 元信息栏
       if (this.metaTitle.length > 0) {

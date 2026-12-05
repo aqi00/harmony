@@ -16,6 +16,12 @@
     "pages/PptxReaderPage",
     "pages/MhtReaderPage",
     "pages/CajReaderPage",
-    "pages/OfdReaderPage"
+    "pages/OfdReaderPage",
+    "pages/CbzReaderPage",
+    "pages/XmlReaderPage",
+    "pages/XpsReaderPage",
+    "pages/OdtReaderPage",
+    "pages/UmdReaderPage",
+    "pages/CebReaderPage"
   ]
 }

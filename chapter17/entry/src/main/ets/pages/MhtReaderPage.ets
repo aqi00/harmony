@@ -181,7 +181,7 @@ struct MhtReaderPage {
   private loadWelcome(): void {
     const html = '<!DOCTYPE html><html><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<style>body{font-family:sans-serif;padding:24px;color:rgb(51,51,51);font-size:20px;' +
+      '<style>body{font-family:sans-serif;padding:24px;color:rgb(51,51,51);font-size:16px;' +
       'background:rgb(255,255,255);line-height:1.7}' +
       'h2{color:rgb(32,90,180);margin:0 0 12px 0}' +
       'li{margin:6px 0}small{color:rgb(136,136,136)}</style></head><body>' +

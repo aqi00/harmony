@@ -8,7 +8,7 @@ import { TxtUtils } from '../docx/TxtUtils';
 import { FileUtil } from '../docx/FileUtil';
 
 /** 内置样例：文本 DOCX（纯文本） */
-//const SAMPLE_TEXT_DOCX = 'xiguan.docx';
+//const SAMPLE_TEXT_DOCX = 'xinguan.docx';
 const SAMPLE_TEXT_DOCX = 'kunming.docx';
 /** 内置样例：图文 DOCX（带图片） */
 const SAMPLE_IMAGE_DOCX = 'jiaju.docx';
@@ -181,7 +181,7 @@ class DocxApp {
       '<p>Click a button above to load a .docx file.</p>' +
       '<ul>' +
       '<li><b>打开文件</b> - 从存储选择任意 .docx</li>' +
-      '<li><b>文本WORD</b> - 样例: xiguan.docx (text only)</li>' +
+      '<li><b>文本WORD</b> - 样例: xinguan.docx (text only)</li>' +
       '<li><b>图文WORD</b> - 样例: jiaju.docx (with images)</li>' +
       '</ul>' +
       '<p style="margin-top:24px;font-size:12px">ArkTS native port from Android docxtest</p>' +

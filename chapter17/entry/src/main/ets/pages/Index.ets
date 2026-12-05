@@ -12,9 +12,6 @@ struct Index {
           .onClick(() => {
             this.router.pushUrl({ url: 'pages/PdfReaderPage' })
           })
-      }.padding({top: 3, bottom: 3})
-
-      Row() {
         Button('PDF管理器').fontSize(16).layoutWeight(1)
           .onClick(() => {
             this.router.pushUrl({ url: 'pages/PdfManagerPage' })
@@ -50,20 +47,6 @@ struct Index {
       }.padding({top: 3, bottom: 3})
 
       Row() {
-        Button('RTF阅读器').fontSize(16).layoutWeight(1)
-          .onClick(() => {
-            this.router.pushUrl({ url: 'pages/RtfReaderPage' })
-          })
-      }.padding({top: 3, bottom: 3})
-
-      Row() {
-        Button('CHM阅读器').fontSize(16).layoutWeight(1)
-          .onClick(() => {
-            this.router.pushUrl({ url: 'pages/ChmReaderPage' })
-          })
-      }.padding({top: 3, bottom: 3})
-
-      Row() {
         Button('MD阅读器').fontSize(16).layoutWeight(1)
           .onClick(() => {
             this.router.pushUrl({ url: 'pages/MdReaderPage' })
@@ -74,6 +57,10 @@ struct Index {
         Button('FB2阅读器').fontSize(16).layoutWeight(1)
           .onClick(() => {
             this.router.pushUrl({ url: 'pages/Fb2ReaderPage' })
+          })
+        Button('UMD阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/UmdReaderPage' })
           })
       }.padding({top: 3, bottom: 3})
 
@@ -89,9 +76,6 @@ struct Index {
           .onClick(() => {
             this.router.pushUrl({ url: 'pages/XlsxReaderPage' })
           })
-      }.padding({top: 3, bottom: 3})
-
-      Row() {
         Button('PPTX阅读器').fontSize(16).layoutWeight(1)
           .onClick(() => {
             this.router.pushUrl({ url: 'pages/PptxReaderPage' })
@@ -99,6 +83,21 @@ struct Index {
       }.padding({top: 3, bottom: 3})
 
       Row() {
+        Button('RTF阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/RtfReaderPage' })
+          })
+        Button('ODT阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/OdtReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
+        Button('CHM阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/ChmReaderPage' })
+          })
         Button('MHT阅读器').fontSize(16).layoutWeight(1)
           .onClick(() => {
             this.router.pushUrl({ url: 'pages/MhtReaderPage' })
@@ -116,6 +115,34 @@ struct Index {
         Button('OFD阅读器').fontSize(16).layoutWeight(1)
           .onClick(() => {
             this.router.pushUrl({ url: 'pages/OfdReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
+        Button('CBZ/CBR/CB7/CBT阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/CbzReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
+        Button('XML阅读器（发票/火车票/飞机票）').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/XmlReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
+        Button('XPS/OXPS阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/XpsReaderPage' })
+          })
+      }.padding({top: 3, bottom: 3})
+
+      Row() {
+        Button('CEB/CEBX阅读器').fontSize(16).layoutWeight(1)
+          .onClick(() => {
+            this.router.pushUrl({ url: 'pages/CebReaderPage' })
           })
       }.padding({top: 3, bottom: 3})
 

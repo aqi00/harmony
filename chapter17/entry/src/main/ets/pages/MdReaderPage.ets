@@ -49,13 +49,11 @@ struct MdReaderPage {
   build() {
     Column() {
       // 顶部三按钮（布局参考 DocxApp Index.ets）
-      Row() {
-        Button('打开文件')
+      Row({space:4}) {
+        Button('打开MD文件')
           .fontSize(18)
           .type(ButtonType.Normal)
           .enabled(!this.loading)
-          .layoutWeight(1)
-          .margin({ left: 4, right: 4, top: 8, bottom: 4 })
           .onClick(() => {
             this.openFile();
           })
@@ -64,7 +62,6 @@ struct MdReaderPage {
           .type(ButtonType.Normal)
           .enabled(!this.loading)
           .layoutWeight(1)
-          .margin({ left: 4, right: 4, top: 8, bottom: 4 })
           .onClick(() => {
             this.openSample(SAMPLE_TEXT_MD);
           })
@@ -73,12 +70,11 @@ struct MdReaderPage {
           .type(ButtonType.Normal)
           .enabled(!this.loading)
           .layoutWeight(1)
-          .margin({ left: 4, right: 4, top: 8, bottom: 4 })
           .onClick(() => {
             this.openSample(SAMPLE_RICH_MD);
           })
       }
-      .width('100%')
+      .padding({ left: 4, right: 4, top: 8, bottom: 4 })
 
       this.TopBar()
 
