@@ -133,26 +133,25 @@ struct DocxReaderPage {
   build() {
     Column() {
       // 三按钮行
-      Row({ space: 5 }) {
-        Button('打开文件')
-          .fontSize(17)
+      Row({ space: 0 }) {
+        Button('打开DOCX文件')
+          .fontSize(15)
           //.enabled(!this.isLoading)
-          .layoutWeight(1)
           .onClick(() => this.chooseDocument())
 
-        Button('文本WORD')
-          .fontSize(17)
+        Button('文本DOCX')
+          .fontSize(15)
           //.enabled(!this.isLoading)
           .layoutWeight(1)
           .onClick(() => this.openSample(this.outDir + '/' + SAMPLE_TEXT_DOCX))
 
-        Button('图文WORD')
-          .fontSize(17)
+        Button('图文DOCX')
+          .fontSize(15)
           //.enabled(!this.isLoading)
           .layoutWeight(1)
           .onClick(() => this.openSample(this.outDir + '/' + SAMPLE_IMAGE_DOCX))
       }
-      .margin(5) // 如果设置了.width('100%')，那么水平方向的margin就不会奏效
+      .padding({left:0,right:0,top:4,bottom:4}) // 如果设置了.width('100%')，那么水平方向的margin就不会奏效
 
       // Web 渲染区
       Web({ src: '', controller: this.webController })

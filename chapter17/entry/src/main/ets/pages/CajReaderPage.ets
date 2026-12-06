@@ -268,7 +268,7 @@ struct CajReaderPage {
   // ============================================================
   build() {
     Column() {
-      Row({ space: 8 }) {
+      Row({ space: 4 }) {
         Button('打开CAJ文件')
           .fontSize(17)
           .type(ButtonType.Normal)
@@ -287,7 +287,7 @@ struct CajReaderPage {
           .onClick(() => this.openSample(SAMPLE_CAJ2))
       }
       .width('100%')
-      .padding({ left: 8, right: 8, top: 8, bottom: 4 })
+      .padding({ left: 4, right: 4, top: 4, bottom: 4 })
 
       Row() {
         Text(this.fileName === '' ? this.statusText : `${this.fileName} · ${this.statusText}`)

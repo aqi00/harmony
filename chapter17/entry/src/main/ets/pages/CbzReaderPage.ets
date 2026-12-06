@@ -164,7 +164,7 @@ struct CbzReaderPage {
   build() {
     Column() {
       // 顶部按钮行
-      Row({space: 3}) {
+      Row({space: 2}) {
         Button('打开文件')
           .fontSize(16)
           .type(ButtonType.Normal)
@@ -205,7 +205,7 @@ struct CbzReaderPage {
           .onClick(() => this.openSample(3))
       }
       .width('100%')
-      .padding({ left: 4, right: 4, top: 8, bottom: 4 })
+      .padding({ left: 2, right: 2, top: 4, bottom: 4 })
 
       // 文件信息
       Text(this.info.length > 0 ? this.info : 'CbzApp ·  Comic Reader')

@@ -213,7 +213,7 @@ struct MhtReaderPage {
   build() {
     Column() {
       // 按钮行
-      Row({space: 6}) {
+      Row({space: 4}) {
         Button('打开MHT文件')
           .fontSize(17)
           .type(ButtonType.Normal)
@@ -235,7 +235,7 @@ struct MhtReaderPage {
           .onClick(() => this.openSample(SAMPLE_MHT2))
       }
       .width('100%')
-      .padding({ left: 6, right: 6, top: 8, bottom: 4 })
+      .padding({ left: 4, right: 4, top: 4, bottom: 4 })
 
       // 信息栏
       Row() {

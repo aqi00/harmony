@@ -225,7 +225,7 @@ struct XlsxReaderPage {
   build() {
     Column() {
       Row() {
-        Button('打开 xlsx')
+        Button('打开XLSX')
           .fontSize(16)
           .type(ButtonType.Normal)
           .enabled(!this.isLoading)

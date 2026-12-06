@@ -136,7 +136,7 @@ struct OfdReaderPage {
 
   build() {
     Column() {
-      Row({ space: 8 }) {
+      Row({ space: 4 }) {
         Button('打开OFD文件')
           .fontSize(17)
           .type(ButtonType.Normal)
@@ -158,7 +158,7 @@ struct OfdReaderPage {
           .onClick(() => this.openSample(SAMPLE_OFD2))
       }
       .width('100%')
-      .padding({ left: 8, right: 8, top: 8, bottom: 4 })
+      .padding({ left: 4, right: 4, top: 4, bottom: 4 })
 
       Row() {
         Text(this.filePath === '' ? '尚未加载文件' : this.filePath)

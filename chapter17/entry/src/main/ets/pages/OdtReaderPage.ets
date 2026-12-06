@@ -180,19 +180,16 @@ struct OdtReaderPage {
         Button('英文ODT')
           .fontSize(15)
           .enabled(!this.isLoading)
-          .layoutWeight(1)
           .onClick(() => this.openOdt(this.outDir + '/' + SAMPLE_ODT))
 
         Button('表格ODT')
           .fontSize(15)
           .enabled(!this.isLoading)
-          .layoutWeight(1)
           .onClick(() => this.openOdt(this.outDir + '/' + SAMPLE_TABLE_ODT))
 
         Button('图文ODT')
           .fontSize(15)
           .enabled(!this.isLoading)
-          .layoutWeight(1)
           .onClick(() => this.openOdt(this.outDir + '/' + SAMPLE_IMAGE_ODT))
       }
       .padding({ left: 0, right: 0, top: 8, bottom: 4 })

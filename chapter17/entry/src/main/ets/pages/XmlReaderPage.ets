@@ -228,7 +228,7 @@ struct XmlReaderPage {
   build() {
     Column() {
       // 按钮行
-      Row({ space:6 }) {
+      Row({ space:4 }) {
         Button('打开XML文件')
           .fontSize(15)
           .height(36)
@@ -260,7 +260,7 @@ struct XmlReaderPage {
           .onClick(() => this.openSample(SAMPLE_XML3))
       }
       .width('100%')
-      .padding({ left: 8, right: 8, top: 8, bottom: 2 })
+      .padding({ left: 4, right: 4, top: 4, bottom: 2 })
 
       // 文件信息行
       Row() {
