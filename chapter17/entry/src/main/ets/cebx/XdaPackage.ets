@@ -15,6 +15,8 @@ class XdaChunk {
   off: number = 0;
   len: number = 0;
   ecs: number[] = [];
+  /** 解压前负载在容器内的位置与长度（延迟解压，避免大图占满内存） */
+  pos: number = 0;
   data: Uint8Array = new Uint8Array(0);
 }
 
@@ -60,26 +62,22 @@ export class XdaPackage {
     }
 
     // 按版本顺序应用 NEW/APPEND/REPLACE/REMOVE，重建虚拟文件系统
-    const acc: Map<string, Uint8Array[]> = new Map<string, Uint8Array[]>();
+    const acc: Map<string, XdaChunk[]> = new Map<string, XdaChunk[]>();
     for (let i = 0; i < entries.length; i++) {
       const e: XdaEntry = entries[i];
       for (let k = 0; k < e.items.length; k++) {
         const it: XdaItem = e.items[k];
-        const chunks: Uint8Array[] = [];
-        for (let c = 0; c < it.chunks.length; c++) {
-          chunks.push(it.chunks[c].data);
-        }
         if (it.op === 1 || it.op === 3) {
-          acc.set(it.name, chunks);
+          acc.set(it.name, it.chunks);
           XdaPackage.ensureName(pkg, it.name);
         } else if (it.op === 2) {
-          const old: Uint8Array[] | undefined = acc.get(it.name);
+          const old: XdaChunk[] | undefined = acc.get(it.name);
           if (old === undefined) {
-            acc.set(it.name, chunks);
+            acc.set(it.name, it.chunks);
             XdaPackage.ensureName(pkg, it.name);
           } else {
-            for (let c = 0; c < chunks.length; c++) {
-              old.push(chunks[c]);
+            for (let c = 0; c < it.chunks.length; c++) {
+              old.push(it.chunks[c]);
             }
           }
         } else if (it.op === 4) {
@@ -88,11 +86,35 @@ export class XdaPackage {
       }
     }
 
+    // 只解压真正需要的文件：XML、JPEG，以及体积较小的 BMP。
+    // 标准类 CEBX 里常见数 MB 的 BMP 扫描图，全部解压会瞬间申请数十 MB 内存，
+    // 在真机上极易触发 OOM 闪退；而 BMP 也无法直接嵌入 PDF，跳过不影响内容。
     for (let i = 0; i < pkg.fileNames.length; i++) {
       const name: string = pkg.fileNames[i];
-      const chunks: Uint8Array[] | undefined = acc.get(name);
-      if (chunks !== undefined) {
-        pkg.files.set(name, XdaPackage.concat(chunks));
+      const chunks: XdaChunk[] | undefined = acc.get(name);
+      if (chunks === undefined) {
+        continue;
+      }
+      let compLen: number = 0;
+      for (let c = 0; c < chunks.length; c++) {
+        compLen += chunks[c].len;
+      }
+      if (!XdaPackage.shouldDecode(name, compLen)) {
+        continue;
+      }
+      const parts: Uint8Array[] = [];
+      let ok: boolean = true;
+      for (let c = 0; c < chunks.length; c++) {
+        const part: Uint8Array | null = XdaPackage.decodeChunk(data, chunks[c],
+          XdaPackage.isBmp(name) ? 1500000 : 0);
+        if (part === null) {
+          ok = false;
+          break;
+        }
+        parts.push(part);
+      }
+      if (ok) {
+        pkg.files.set(name, XdaPackage.concat(parts));
       }
     }
     return pkg;
@@ -219,18 +241,44 @@ export class XdaPackage {
       q++;
     }
     q++; // 跳过 0xFF
-    let dec: Uint8Array = data.slice(q, Math.min(q + dlen, data.length));
+    c.pos = q;
+    return c;
+  }
+
+  private static decodeChunk(data: Uint8Array, c: XdaChunk, maxOut: number): Uint8Array | null {
+    let dec: Uint8Array = data.slice(c.pos, Math.min(c.pos + c.len, data.length));
     // ECS 逆序应用：0x02 = zlib
     for (let i = c.ecs.length - 1; i >= 0; i--) {
       if (c.ecs[i] === 0x02) {
-        const r: InflateResult = Inflate.zlibDecode(dec, 0);
+        const r: InflateResult = Inflate.zlibDecodeLimited(dec, 0, maxOut);
         if (r.ok) {
           dec = r.data;
+        } else if (maxOut > 0) {
+          return null; // 超出上限的大图，直接跳过
         }
       }
     }
-    c.data = dec;
-    return c;
+    return dec;
+  }
+
+  private static isBmp(name: string): boolean {
+    return name.toLowerCase().endsWith('.bmp');
+  }
+
+  /** 只解压渲染真正会用到的文件。 */
+  private static shouldDecode(name: string, compLen: number): boolean {
+    const low: string = name.toLowerCase();
+    if (low.endsWith('.xml')) {
+      return true;
+    }
+    if (low.endsWith('.jpg') || low.endsWith('.jpeg')) {
+      return true;
+    }
+    // BMP 仅保留小图（例如整页扫描被切成的小条），大图直接跳过
+    if (low.endsWith('.bmp')) {
+      return compLen <= 204800;
+    }
+    return false;
   }
 
   private static inflateOr(src: Uint8Array): Uint8Array {

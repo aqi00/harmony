@@ -7,12 +7,22 @@
  * 图片只支持 JPEG（DCTDecode 原字节内嵌，不重编码）。
  */
 
-/** 内嵌 JPEG 的几何信息。 */
+/** 内嵌图片的几何信息（JPEG 直嵌，BMP 解码为原始 RGB）。 */
 export class PdfJpeg {
   width: number = 0;
   height: number = 0;
   components: number = 3;
+  /** 'DCTDecode' = JPEG 原字节；'' = 原始 RGB 像素 */
+  filter: string = 'DCTDecode';
   data: Uint8Array = new Uint8Array(0);
+
+  static parseAny(data: Uint8Array): PdfJpeg | null {
+    const jpg: PdfJpeg | null = PdfJpeg.parse(data);
+    if (jpg !== null) {
+      return jpg;
+    }
+    return PdfJpeg.parseBmp(data);
+  }
 
   static parse(data: Uint8Array): PdfJpeg | null {
     if (data.length < 4 || data[0] !== 0xFF || data[1] !== 0xD8) {
@@ -45,6 +55,88 @@ export class PdfJpeg {
       i += 2 + len;
     }
     return null;
+  }
+
+  private static u16(d: Uint8Array, o: number): number {
+    return d[o] | (d[o + 1] << 8);
+  }
+
+  private static u32(d: Uint8Array, o: number): number {
+    return (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0;
+  }
+
+  private static i32(d: Uint8Array, o: number): number {
+    const v: number = PdfJpeg.u32(d, o);
+    return v >= 0x80000000 ? v - 0x100000000 : v;
+  }
+
+  /** 解析未压缩 BMP（8/24/32 位），展开成自上而下的 RGB 像素。 */
+  private static parseBmp(data: Uint8Array): PdfJpeg | null {
+    if (data.length < 54 || data[0] !== 0x42 || data[1] !== 0x4D) {
+      return null;
+    }
+    const pixelOff: number = PdfJpeg.u32(data, 10);
+    const dibSize: number = PdfJpeg.u32(data, 14);
+    const w: number = PdfJpeg.i32(data, 18);
+    const hh: number = PdfJpeg.i32(data, 22);
+    const bpp: number = PdfJpeg.u16(data, 28);
+    const compr: number = PdfJpeg.u32(data, 30);
+    if (w <= 0 || hh === 0 || compr !== 0) {
+      return null;
+    }
+    if (bpp !== 8 && bpp !== 24 && bpp !== 32) {
+      return null;
+    }
+    const h: number = Math.abs(hh);
+    if (w * h > 12000000) {
+      return null;
+    }
+    const palOff: number = 14 + dibSize;
+    const palCount: number = bpp === 8 ? (PdfJpeg.u32(data, 46) === 0 ? 256 : PdfJpeg.u32(data, 46)) : 0;
+    if (bpp === 8 && palOff + palCount * 4 > data.length) {
+      return null;
+    }
+    const rowBytes: number = Math.floor((w * bpp + 31) / 32) * 4;
+    if (pixelOff + rowBytes * h > data.length) {
+      return null;
+    }
+    const out: Uint8Array = new Uint8Array(w * h * 3);
+    const topDown: boolean = hh < 0;
+    for (let y = 0; y < h; y++) {
+      const row: number = pixelOff + (topDown ? y : h - 1 - y) * rowBytes;
+      for (let x = 0; x < w; x++) {
+        let r: number = 0;
+        let g: number = 0;
+        let b: number = 0;
+        if (bpp === 8) {
+          const po: number = palOff + data[row + x] * 4;
+          b = data[po];
+          g = data[po + 1];
+          r = data[po + 2];
+        } else if (bpp === 24) {
+          const po: number = row + x * 3;
+          b = data[po];
+          g = data[po + 1];
+          r = data[po + 2];
+        } else {
+          const po: number = row + x * 4;
+          b = data[po];
+          g = data[po + 1];
+          r = data[po + 2];
+        }
+        const o: number = (y * w + x) * 3;
+        out[o] = r;
+        out[o + 1] = g;
+        out[o + 2] = b;
+      }
+    }
+    const img: PdfJpeg = new PdfJpeg();
+    img.width = w;
+    img.height = h;
+    img.components = 3;
+    img.filter = '';
+    img.data = out;
+    return img;
   }
 }
 
@@ -117,6 +209,8 @@ export class PdfWriter {
   private pageW: number;
   private pageH: number;
   private pages: PdfCanvas[] = [];
+  /** 每页实际 MediaBox（CEBX 允许逐页横/竖混排） */
+  private pageDims: number[][] = [];
   private images: PdfJpeg[] = [];
   private imageNames: string[] = [];
   /** 用到的字符（码位 -> 自身），生成 ToUnicode */
@@ -127,9 +221,12 @@ export class PdfWriter {
     this.pageH = pageH;
   }
 
-  addPage(): PdfCanvas {
+  addPage(w?: number, h?: number): PdfCanvas {
     const c: PdfCanvas = new PdfCanvas(this);
     this.pages.push(c);
+    const pw: number = w === undefined ? this.pageW : w;
+    const ph: number = h === undefined ? this.pageH : h;
+    this.pageDims.push([pw, ph]);
     return c;
   }
 
@@ -203,8 +300,9 @@ export class PdfWriter {
       const num: number = 7 + i;
       this.beginObj(sink, offsets, num);
       const cs: string = img.components === 1 ? '/DeviceGray' : '/DeviceRGB';
+      const filter: string = img.filter === '' ? '' : ' /Filter /' + img.filter;
       sink.ascii('<< /Type /XObject /Subtype /Image /Width ' + img.width + ' /Height ' + img.height +
-        ' /ColorSpace ' + cs + ' /BitsPerComponent 8 /Filter /DCTDecode /Length ' +
+        ' /ColorSpace ' + cs + ' /BitsPerComponent 8' + filter + ' /Length ' +
         img.data.length + ' >>\nstream\n');
       sink.bytes(img.data);
       sink.ascii('\nendstream\nendobj\n');
@@ -215,9 +313,10 @@ export class PdfWriter {
       const pageNum: number = base + i * 2;
       const contentNum: number = pageNum + 1;
       const cb: Uint8Array = asciiBytes(this.pages[i].content());
+      const dim: number[] = this.pageDims[i];
       this.beginObj(sink, offsets, pageNum);
       sink.ascii('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' +
-        PdfCanvas.fmt(this.pageW) + ' ' + PdfCanvas.fmt(this.pageH) + '] ' +
+        PdfCanvas.fmt(dim[0]) + ' ' + PdfCanvas.fmt(dim[1]) + '] ' +
         '/Resources << /Font << /F1 3 0 R >> /XObject << ' + this.xobjectDict() + ' >> >> ' +
         '/Contents ' + contentNum + ' 0 R >>\nendobj\n');
       this.beginObj(sink, offsets, contentNum);

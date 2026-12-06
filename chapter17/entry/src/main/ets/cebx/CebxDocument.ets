@@ -5,6 +5,9 @@ import { XdaPackage } from './XdaPackage';
 /** 一页 CEBX 的原始数据。 */
 export class CebxPage {
   number: number = 0;
+  /** 本页实际页面尺寸（1/10 mm）；CEBX 允许逐页不同（如横向表格页） */
+  pageWidth: number = 2100.016;
+  pageHeight: number = 2970.001;
   /** PageRes 值池 token（含空格、颜色、路径串等，原样保留） */
   tokens: string[] = [];
   /** 双精度池（字号在前，坐标在后） */
@@ -72,6 +75,8 @@ export class CebxDocument {
     for (let n = 1; n <= pageCount; n++) {
       const page: CebxPage = new CebxPage();
       page.number = n;
+      page.pageWidth = doc.pageWidth;
+      page.pageHeight = doc.pageHeight;
       const key: string | null = CebxDocument.findPageResKey(doc, n);
       if (key !== null) {
         const bytes: Uint8Array | undefined = doc.files.get(key);
@@ -79,16 +84,55 @@ export class CebxDocument {
           CebxDocument.parsePage(bytes, page);
         }
       }
+      const box: number[] | null = CebxDocument.readPageBox(doc, n);
+      if (box !== null) {
+        page.pageWidth = box[0];
+        page.pageHeight = box[1];
+      }
       doc.pages.push(page);
     }
     return doc;
   }
 
-  /** 按文件名后缀查内容（如 'Image_33_ImageFile.jpg'）。 */
+  /** 从 Page_N/Content.xml 的布局流里读取该页页面尺寸（'0 0 W H'，1/10 mm）。 */
+  private static readPageBox(doc: CebxDocument, n: number): number[] | null {
+    const want: string = '/Page_' + n + '/Content.xml';
+    let bytes: Uint8Array | undefined = undefined;
+    for (let i = 0; i < doc.fileNames.length; i++) {
+      if (doc.fileNames[i].endsWith(want)) {
+        bytes = doc.files.get(doc.fileNames[i]);
+        break;
+      }
+    }
+    if (bytes === undefined) {
+      return null;
+    }
+    const streams: SxcStream[] = SxcReader.streams(bytes);
+    for (let i = 0; i < streams.length; i++) {
+      const parts: string[] = Bytes.utf8Decode(streams[i].data).split('\u0000');
+      for (let j = 0; j < parts.length; j++) {
+        const part: string = parts[j];
+        if (part.startsWith('0 0 ')) {
+          const seg: string[] = part.split(' ');
+          if (seg.length === 4) {
+            const w: number = parseFloat(seg[2]);
+            const h: number = parseFloat(seg[3]);
+            if (w > 100 && h > 100) {
+              return [w, h];
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /** 按文件名后缀查内容（如 'Image_33_ImageFile.jpg' 或 '/Doc_1/Page_1/Res/...'）。 */
   findFileBySuffix(suffix: string): Uint8Array | null {
+    const abs: string = suffix.startsWith('/') ? suffix : '/' + suffix;
     for (let i = 0; i < this.fileNames.length; i++) {
       const name: string = this.fileNames[i];
-      if (name.endsWith(suffix)) {
+      if (name === suffix || name.endsWith(abs)) {
         const v: Uint8Array | undefined = this.files.get(name);
         if (v !== undefined) {
           return v;

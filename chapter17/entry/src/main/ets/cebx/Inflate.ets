@@ -125,8 +125,17 @@ class Huffman {
 class GrowBuf {
   buf: Uint8Array = new Uint8Array(65536);
   len: number = 0;
+  /** >0 时限制最大输出，超出即抛错（用于跳过超大图片） */
+  max: number = 0;
+
+  constructor(max: number) {
+    this.max = max;
+  }
 
   private grow(extra: number): void {
+    if (this.max > 0 && this.len + extra > this.max) {
+      throw new Error('inflate output too large');
+    }
     while (this.len + extra > this.buf.length) {
       const nb: Uint8Array = new Uint8Array(this.buf.length * 2);
       nb.set(this.buf, 0);
@@ -213,6 +222,11 @@ export class Inflate {
 
   /** 尝试把一个 zlib 流（含 2 字节头）从 src[start] 解压出来。 */
   static zlibDecode(src: Uint8Array, start: number): InflateResult {
+    return Inflate.zlibDecodeLimited(src, start, 0);
+  }
+
+  /** 带输出上限的 zlib 解压；maxOut>0 且超出时返回失败。 */
+  static zlibDecodeLimited(src: Uint8Array, start: number, maxOut: number): InflateResult {
     if (start + 2 > src.length) {
       return new InflateResult(false, new Uint8Array(0), 0);
     }
@@ -221,7 +235,7 @@ export class Inflate {
     if ((cmf & 0x0F) !== 8 || ((cmf << 8) + flg) % 31 !== 0) {
       return new InflateResult(false, new Uint8Array(0), 0);
     }
-    const r: InflateResult = Inflate.rawDecode(src, start + 2);
+    const r: InflateResult = Inflate.rawDecode(src, start + 2, maxOut);
     if (!r.ok) {
       return r;
     }
@@ -233,9 +247,9 @@ export class Inflate {
   }
 
   /** 裸 deflate 流解码（无 zlib 头）。 */
-  static rawDecode(src: Uint8Array, start: number): InflateResult {
+  static rawDecode(src: Uint8Array, start: number, maxOut: number = 0): InflateResult {
     const br: BitReader = new BitReader(src, start);
-    const out: GrowBuf = new GrowBuf();
+    const out: GrowBuf = new GrowBuf(maxOut);
     try {
       let final: boolean = false;
       while (!final) {

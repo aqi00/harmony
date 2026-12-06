@@ -10,10 +10,16 @@ import { CebxPdf } from '../cebx/CebxPdf';
 /** 内置样例：CEB（Founder CEB 容器 + 3DES-OFB） */
 const SAMPLE_CEB_NY: string = 'nongye.ceb';
 const SAMPLE_CEB_HN: string = 'hunan.ceb';
+const SAMPLE_CEBX_NC: string = 'nongcun.cebx';
+const SAMPLE_CEBX_NC2: string = 'nongcun2.cebx';
 /** 内置样例：CEBX（@XDA 容器）—— 交通公文 */
-const SAMPLE_CEBX_JT: string = 'jiaotong.cebx';
+const SAMPLE_CEBX_QT: string = 'qingtian.cebx';
 /** 内置样例：CEBX（@XDA 容器）—— 医保公文（多页表格） */
-const SAMPLE_CEBX_YB: string = 'yibao.cebx';
+const SAMPLE_CEBX_LS: string = 'lishui.cebx';
+const SAMPLE_CEBX_JM: string = 'jiangmen.cebx';
+const SAMPLE_CEBX_WX: string = 'wuxi.cebx';
+const SAMPLE_CEBX_WX2: string = 'wuxi2.cebx';
+const SAMPLE_CEBX_WX3: string = 'wuxi3.cebx';
 
 /** 视图模式 */
 const VIEW_WELCOME: number = 0;
@@ -231,16 +237,8 @@ struct CebReaderPage {
     }
   }
 
-  private openSample(kind: number): void {
-    if (kind === 0) {
-      this.openAny(this.sampleDir + '/' + SAMPLE_CEB_NY, false);
-    } else if (kind === 1) {
-      this.openAny(this.sampleDir + '/' + SAMPLE_CEB_HN, false);
-    } else if (kind === 2) {
-      this.openAny(this.sampleDir + '/' + SAMPLE_CEBX_JT, false);
-    } else {
-      this.openAny(this.sampleDir + '/' + SAMPLE_CEBX_YB, false);
-    }
+  private openSample(sample_name: string): void {
+    this.openAny(this.sampleDir + '/' + sample_name, false);
   }
 
   // ============================================================
@@ -307,44 +305,80 @@ struct CebReaderPage {
   // ============================================================
   build() {
     Column() {
-      Row({ space: 4 }) {
+      Row({ space: 0 }) {
         Button('打开CEB文件')
-          .fontSize(16)
-          .type(ButtonType.Normal)
+          .fontSize(15).padding(4)
           .enabled(!this.isBusy)
           .onClick(() => this.chooseFile())
 
         Button('农业CEB')
-          .fontSize(16)
-          .type(ButtonType.Normal)
+          .fontSize(15).padding(4)
           .enabled(!this.isBusy && this.sampleDir !== '')
           .layoutWeight(1)
-          .onClick(() => this.openSample(0))
+          .onClick(() => this.openSample(SAMPLE_CEB_NY))
 
         Button('湖南CEB')
-          .fontSize(16)
-          .type(ButtonType.Normal)
+          .fontSize(15).padding(4)
           .enabled(!this.isBusy && this.sampleDir !== '')
           .layoutWeight(1)
-          .onClick(() => this.openSample(1))
-      }
-      .padding({ left: 4, right: 4, top: 4, bottom: 4 })
-      Row({ space: 4 }) {
-        Button('交通CEBX')
-          .fontSize(16)
-          .type(ButtonType.Normal)
-          .enabled(!this.isBusy && this.sampleDir !== '')
-          .layoutWeight(1)
-          .onClick(() => this.openSample(2))
+          .onClick(() => this.openSample(SAMPLE_CEB_HN))
 
-        Button('医保CEBX')
-          .fontSize(16)
-          .type(ButtonType.Normal)
+        Button('农村CEBX')
+          .fontSize(15).padding(4)
           .enabled(!this.isBusy && this.sampleDir !== '')
           .layoutWeight(1)
-          .onClick(() => this.openSample(3))
+          .onClick(() => this.openSample(SAMPLE_CEBX_NC))
+
       }
-      .padding({ left: 4, right: 4, top: 0, bottom: 4 })
+      .padding({ left: 0, right: 0, top: 4, bottom: 4 })
+
+      Row({ space: 0 }) {
+        Button('青田CEBX')
+          .fontSize(15).padding(4)
+          .enabled(!this.isBusy && this.sampleDir !== '')
+          .layoutWeight(1)
+          .onClick(() => this.openSample(SAMPLE_CEBX_QT))
+
+        Button('丽水CEBX')
+          .fontSize(15).padding(4)
+          .enabled(!this.isBusy && this.sampleDir !== '')
+          .layoutWeight(1)
+          .onClick(() => this.openSample(SAMPLE_CEBX_LS))
+
+        Button('江门CEBX')
+          .fontSize(15).padding(4)
+          .enabled(!this.isBusy && this.sampleDir !== '')
+          .layoutWeight(1)
+          .onClick(() => this.openSample(SAMPLE_CEBX_JM))
+
+        Button('无锡CEBX')
+          .fontSize(15).padding(4)
+          .enabled(!this.isBusy && this.sampleDir !== '')
+          .layoutWeight(1)
+          .onClick(() => this.openSample(SAMPLE_CEBX_WX))
+      }
+      .padding({ left: 0, right: 0, top: 0, bottom: 4 })
+
+      Row({ space: 0 }) {
+        Button('农村二CEBX')
+          .fontSize(15).padding(4)
+          .enabled(!this.isBusy && this.sampleDir !== '')
+          .layoutWeight(1)
+          .onClick(() => this.openSample(SAMPLE_CEBX_NC2))
+
+        Button('无锡二CEBX')
+          .fontSize(15).padding(4)
+          .enabled(!this.isBusy && this.sampleDir !== '')
+          .layoutWeight(1)
+          .onClick(() => this.openSample(SAMPLE_CEBX_WX2))
+
+        Button('无锡三CEBX')
+          .fontSize(15).padding(4)
+          .enabled(!this.isBusy && this.sampleDir !== '')
+          .layoutWeight(1)
+          .onClick(() => this.openSample(SAMPLE_CEBX_WX3))
+      }
+      .padding({ left: 0, right: 0, top: 0, bottom: 4 })
 
       Text(this.filePath === '' ? '尚未打开文件' : this.filePath)
         .width('100%')
@@ -388,10 +422,10 @@ struct CebReaderPage {
             '3. 算法 ID 高位为 1 时，用内置 RSA-512 常量解包 3DES 密钥\n' +
             '4. 按低位选择 3DES-OFB / 3DES-CFB64，逐 stream 解密\n' +
             '5. 抹掉 /Encrypt 标记，得到原始 PDF，交给内嵌 pdf.js 渲染\n' +
-            '\nCEBX（@XDA 虚拟容器，jiaotong.cebx / yibao.cebx）\n' +
+            '\nCEBX（@XDA 虚拟容器，qingtian.cebx / lishui.cebx）\n' +
             '1. 解析入口链（C.En）与 NameTable，还原内部文件表\n' +
             '2. 每个内部文件是 BitStream + ECS 段，逆序应用 zlib 解压\n' +
-            '3. Document.xml 给出页数与 A4 页面尺寸（1/10 mm）\n' +
+            '3. Document.xml 给出页数与 A4 页面尺寸（1/10mm）\n' +
             '4. PageRes 值池按 token 还原文本、字号、表格行\n' +
             '5. 按公文版式生成 A4 PDF（红头/文号/标题/正文/表格/版记/页码），\n' +
             '   交给内嵌 pdf.js 渲染\n' +
@@ -399,8 +433,8 @@ struct CebReaderPage {
             '这里按阅读顺序重排呈现，不保证与原版逐字位置一致。')
             .fontSize(14)
             .fontColor('#666666')
-            .lineHeight(20)
-            .margin({ left: 12, right: 12 })
+            .lineHeight(16)
+            .margin({ left: 6, right: 6 })
         }
         .width('100%')
         .layoutWeight(1)
