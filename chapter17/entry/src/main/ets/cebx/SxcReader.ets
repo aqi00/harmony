@@ -1,4 +1,4 @@
-import { Bytes } from '../ceb/Bytes';
+import { Bytes } from './Bytes';
 import { Inflate, InflateResult } from './Inflate';
 
 /**

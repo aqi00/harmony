@@ -1,4 +1,4 @@
-import { Bytes } from '../ceb/Bytes';
+import { Bytes } from './Bytes';
 import { SxcReader, SxcStream } from './SxcReader';
 import { XdaPackage } from './XdaPackage';
 

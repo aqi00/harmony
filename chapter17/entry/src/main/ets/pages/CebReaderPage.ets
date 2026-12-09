@@ -2,10 +2,10 @@ import { BusinessError } from '@ohos.base';
 import { picker } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { webview } from '@kit.ArkWeb';
+import { CEBXFileWrapper, CEBXDocWrapper } from '../cebx/CebxKit';
+import { CebxDocument } from '../cebx/CebxDocument';
 import { CebParser, CebConvertResult } from '../ceb/CebParser';
 import { FileUtil } from '../ceb/FileUtil';
-import { CebxDocument } from '../cebx/CebxDocument';
-import { CebxPdf } from '../cebx/CebxPdf';
 
 /** 内置样例：CEB（Founder CEB 容器 + 3DES-OFB） */
 const SAMPLE_CEB_NY: string = 'nongye.ceb';
@@ -68,8 +68,10 @@ class CebBridge {
  *           页面渲染（模拟器没有 PDF Kit，不走原生 PdfView）。
  * CEBX 分支：读取 .cebx -> CebxDocument 解 @XDA 容器 -> CebxPdf 按公文版式
  *            生成 A4 PDF -> 走与 CEB 相同的 pdf.js 渲染管线。
- *            （原版 CEBX 为绝对定位排版，对象坐标在未公开的结构流中，
- *            这里按阅读顺序重排，不保证与原版逐字位置一致。）
+ *            打开流程与反编译的 CEBX 引擎（com.founder.cebxkit）一致：
+ *            CEBXFileWrapper.Init/Open → OpenDoc(0) → GetPageCount/GetPageBox →
+ *            RenderPage；本工程用 ArkTS 重新实现这条链路（见 cebx/CebxKit.ets），
+ *            RenderPage 以整篇 PDF 交付，由内嵌 pdf.js 查看页逐页渲染。
  */
 @Entry
 @Component
@@ -84,7 +86,6 @@ struct CebReaderPage {
   @State viewMode: number = VIEW_WELCOME;
 
   // ---------- Web 控制器 ----------
-  /** pdf.js 查看页（CEB 与 CEBX 共用） */
   private pdfController: webview.WebviewController = new webview.WebviewController();
 
   // ---------- PDF 数据与页面状态 ----------
@@ -130,7 +131,7 @@ struct CebReaderPage {
   }
 
   // ============================================================
-  // 文件选择（替代 Android ActivityResultLauncher）
+  // 文件选择
   // ============================================================
   private chooseFile(): void {
     if (this.ctx === null) {
@@ -198,13 +199,22 @@ struct CebReaderPage {
   }
 
   // ============================================================
-  // CEBX 分支：@XDA 容器 -> 公文版式 A4 PDF，交给内嵌 pdf.js 页面
+  // CEBX 分支：@XDA 容器 -> 公文版式 PDF -> 内嵌 pdf.js
   // ============================================================
   private doOpenCebx(data: Uint8Array): void {
-    const doc: CebxDocument = CebxDocument.open(data);
-    const pdf: Uint8Array = CebxPdf.convert(doc);
-    this.showPdf(pdf, 'CEBX · ' + doc.pages.length + ' 页 · ' + doc.fileNames.length +
-      ' 个内部文件 · PDF ' + Math.round(pdf.length / 1024) + ' KB');
+    const file: CEBXFileWrapper = CEBXFileWrapper.open(data);
+    const doc: CEBXDocWrapper | null = file.openDoc(0);
+    if (doc === null) {
+      file.close();
+      this.errorMsg = 'CEBX 文档打开失败（OpenDoc 返回空）';
+      this.status = '失败';
+      this.isBusy = false;
+      return;
+    }
+    const pdf: Uint8Array = doc.renderToPdf();
+    this.showPdf(pdf, 'CEBX · ' + doc.getPageCount() + ' 页 · ' +
+      file.getInternalFileCount() + ' 个内部文件 · PDF ' + Math.round(pdf.length / 1024) + ' KB');
+    file.close();
   }
 
   /** 统一的 PDF 展示：切到 pdf.js 视图并按需打开。 */
@@ -237,8 +247,8 @@ struct CebReaderPage {
     }
   }
 
-  private openSample(sample_name: string): void {
-    this.openAny(this.sampleDir + '/' + sample_name, false);
+  private openSample(sampleName: string): void {
+    this.openAny(this.sampleDir + '/' + sampleName, false);
   }
 
   // ============================================================
@@ -402,7 +412,7 @@ struct CebReaderPage {
 
       if (this.viewMode === VIEW_WELCOME) {
         Column() {
-          Text('CebApp')
+          Text('CebxApp')
             .fontSize(26)
             .fontWeight(FontWeight.Bold)
             .fontColor('#333333')
@@ -415,30 +425,33 @@ struct CebReaderPage {
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor('#444444')
-            .margin({ bottom: 8 })
+            .margin({ bottom: 10 })
           Text('CEB（方正复合二进制，nongye.ceb / hunan.ceb）\n' +
             '1. 解析 @Founder CEB 容器段表，取最长段作为 PDF 主体\n' +
             '2. Founder-RC4 解密主体（每 64 KiB 重置，保留原版 PRGA 缺陷）\n' +
             '3. 算法 ID 高位为 1 时，用内置 RSA-512 常量解包 3DES 密钥\n' +
             '4. 按低位选择 3DES-OFB / 3DES-CFB64，逐 stream 解密\n' +
             '5. 抹掉 /Encrypt 标记，得到原始 PDF，交给内嵌 pdf.js 渲染\n' +
-            '\nCEBX（@XDA 虚拟容器，qingtian.cebx / lishui.cebx）\n' +
-            '1. 解析入口链（C.En）与 NameTable，还原内部文件表\n' +
-            '2. 每个内部文件是 BitStream + ECS 段，逆序应用 zlib 解压\n' +
-            '3. Document.xml 给出页数与 A4 页面尺寸（1/10mm）\n' +
-            '4. PageRes 值池按 token 还原文本、字号、表格行\n' +
-            '5. 按公文版式生成 A4 PDF（红头/文号/标题/正文/表格/版记/页码），\n' +
-            '   交给内嵌 pdf.js 渲染\n' +
-            '\n注：CEBX 原版为绝对定位排版，对象坐标保存在未公开的结构流中，\n' +
+            '\nCEBX（@XDA 虚拟容器，解析流程改写自 com.founder.cebxkit 引擎）\n' +
+            '1. CEBXFileWrapper.open：解析入口链（C.En）与 NameTable，' +
+            '还原内部文件表（XdaPackage）\n' +
+            '2. 每个内部文件是 BitStream + ECS 段，逆序应用 zlib 解压' +
+            '（Inflate / SxcReader）\n' +
+            '3. CEBXDocWrapper.getPageCount：Document.xml 给出页数与' +
+            '页面尺寸（1/10mm）（CebxDocument）\n' +
+            '4. PageRes 值池按 token 还原文本、字号、表格行（CebxLayout）\n' +
+            '5. renderToPdf：按公文版式生成 PDF（CebxPdf，对应 RenderPage），' +
+            '交给内嵌 pdf.js 渲染\n' +
+            '\n注：CEBX 原版为绝对定位排版，对象坐标保存在未公开的结构流中，' +
             '这里按阅读顺序重排呈现，不保证与原版逐字位置一致。')
             .fontSize(14)
             .fontColor('#666666')
             .lineHeight(16)
-            .margin({ left: 6, right: 6 })
+            .margin({ left: 8, right: 8 })
         }
         .width('100%')
         .layoutWeight(1)
-        .padding({left:4, right:4})
+        .padding({ left: 4, right: 4 })
         .alignItems(HorizontalAlign.Start)
       } else if (this.viewMode === VIEW_PDF) {
         Web({ src: PDF_PAGE_URL, controller: this.pdfController })

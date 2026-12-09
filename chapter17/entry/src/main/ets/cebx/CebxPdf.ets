@@ -1,11 +1,13 @@
-import { PdfCanvas, PdfJpeg, PdfWriter } from '../pdf/PdfWriter';
+import { PdfCanvas, PdfJpeg, PdfWriter } from './PdfWriter';
 import { CebxDocument, CebxPage } from './CebxDocument';
-import { CebxLayout, LayoutLine, LayoutState, PageModel, TypeSizes } from './CebxLayout';
+import { CebxFont } from './CebxFont';
+import { CebxLayout, LayoutLine, LayoutState, PageMetrics, PageModel, TypeSizes } from './CebxLayout';
 
 /**
  * CEBX -> PDF：每个 CEBX 页排成一页 PDF（页面尺寸逐页读取，支持横/竖混排），
  * 按公文版式输出红头/文号/标题/主送/正文/表格/落款/版记/页码。
- * 文本用 CID 字体（不嵌字库），坐标/字号换算成 pt。
+ * 包内有 EFC 子集字库时嵌入对应字面（仿宋/小标宋/楷体等），缺字回退 STSong。
+ * 坐标/字号换算成 pt。
  */
 
 class PdfLayout {
@@ -57,6 +59,7 @@ export class CebxPdf {
     const pw: number = CebxPdf.unitToPt(doc.pageWidth);
     const ph: number = CebxPdf.unitToPt(doc.pageHeight);
     const pdf: PdfWriter = new PdfWriter(pw, ph);
+    CebxFont.attach(pdf, doc);
     const state: LayoutState = new LayoutState();
     // 预扫描：同一列数的表格列宽（有些续页没有边框矩形）
     for (let i = 0; i < doc.pages.length; i++) {
@@ -85,7 +88,7 @@ export class CebxPdf {
       const page: CebxPage = doc.pages[i];
       const pwPage: number = CebxPdf.unitToPt(page.pageWidth > 0 ? page.pageWidth : doc.pageWidth);
       const phPage: number = CebxPdf.unitToPt(page.pageHeight > 0 ? page.pageHeight : doc.pageHeight);
-      CebxPdf.renderPage(pdf, models[i], types[i], pwPage, phPage, regulation);
+      CebxPdf.renderPage(pdf, models[i], types[i], page, pwPage, phPage, regulation);
     }
     return pdf.build();
   }
@@ -93,8 +96,8 @@ export class CebxPdf {
   // ============================================================
   // 单页排版
   // ============================================================
-  private static renderPage(pdf: PdfWriter, m: PageModel, ts: TypeSizes, pw: number, ph: number,
-    regulation: boolean): void {
+  private static renderPage(pdf: PdfWriter, m: PageModel, ts: TypeSizes, page: CebxPage,
+    pw: number, ph: number, regulation: boolean): void {
     if (m.isImagePage) {
       CebxPdf.renderImagePage(pdf, m, pw, ph);
       return;
@@ -103,13 +106,34 @@ export class CebxPdf {
       CebxPdf.renderLinePage(pdf, m, ts, pw, ph);
       return;
     }
+    // CEBX 原版式还原的版心参数（对应引擎 GetPageBox/行位置表）
+    const metrics: PageMetrics = CebxLayout.pageMetrics(page);
+    // 正文页：无版头/标题/主送/章标题等前置块，且命中行网格时，按原版式首行与行距起排
+    const gridPage: boolean = metrics.hasLineGrid() && m.banner === '' && m.bannerImg === null &&
+      m.wh === '' && m.title === '' && m.recipient === '' && m.attTop === '' && m.attLine === '' &&
+      m.spillover === '' && m.tableHeads.length === 0 && m.chapters.length === 0 &&
+      !m.isTable && !m.isImagePage;
     // 版头页：按 CEBX 原版式里版头框的位置起排（公文红头低于默认页边距）
-    const topY: number = m.bannerTop > 0 ? ph - CebxPdf.unitToPt(m.bannerTop) : -1;
+    const topY: number = m.bannerTop > 0 ? ph - CebxPdf.unitToPt(m.bannerTop) :
+      (gridPage ? ph - CebxPdf.unitToPt(metrics.lineTop) : -1);
     const st: PdfLayout = new PdfLayout(pdf, pw, ph, topY);
-    const ml: number = 66;
-    const mr: number = 66;
-    const contentW: number = pw - ml - mr;
+    // 左边距优先采用原版式左边距（如 28mm），未识别时退回默认 66pt
+    const ml: number = metrics.leftMargin > 0 ? CebxPdf.unitToPt(metrics.leftMargin) : 66;
     const body: number = ts.body;
+    // 正文页版心宽 156mm（公文标准），每行字数 = round(156/字宽)，右边界按此反推。
+    // 旧版左右对称取 mr=ml 时每行只排 27 字，页尾会挤出“居民”这类 2 字残行。
+    // 所有正文页（含带标题/版头的首页、含“第X章”的章页）都按 156mm 版心：
+    // 这些页不满足 gridPage 门控，按对称边距只有 27.5 字/行，会把原版行尾的
+    // “土地”“中进驻”这类跨页残句挤成单独一行。表格页维持对称边距（表格宽度不变）。
+    // +0.5pt 余量：版心恰好等于 cap 个字宽时，wrap 的浮点累加会把第 cap 个字挤到下一行。
+    let mr: number = ml;
+    if (!m.isTable && body > 0) {
+      const bodyMm: number = body * 0.352778;
+      const cap: number = Math.max(10, Math.round(156.0 / bodyMm));
+      const maxCw: number = pw - ml - 36;
+      mr = pw - ml - Math.min(cap * body + 0.5, maxCw);
+    }
+    const contentW: number = pw - ml - mr;
 
     // ---- 红头 ----
     if (m.bannerImg !== null) {
@@ -169,10 +193,12 @@ export class CebxPdf {
       let size: number = ts.title;
       let lines: string[] = CebxPdf.wrap(m.title, size, contentW, contentW);
       // 只差几个字时压缩字号保持一行，避免出现“知”这样的孤字
+      // 阈值 1.25×正文：wuxi p1 标题压缩后 20.8pt 仍大字加粗，
+      // 若按 1.35 则差 0.7pt 不触发，末行只剩“知”一个字
       if (lines.length > 1 && lines[lines.length - 1].length <= 3) {
         const fullW: number = CebxPdf.measure(m.title, size);
         const fit: number = size * contentW / fullW * 0.98;
-        if (fit >= body * 1.35) {
+        if (fit >= body * 1.25) {
           size = fit;
           lines = [m.title];
         }
@@ -239,10 +265,24 @@ export class CebxPdf {
         total += CebxPdf.wrap(m.paras[i], body, contentW - ind, contentW).length;
       }
       let lf: number = 1.72;
+      if (gridPage && metrics.linePitch > 0) {
+        // 行距按原版式行网格（如 104 单位 = 29.4pt 对 15.874pt 正文 ≈ 1.86）
+        const gp: number = CebxPdf.unitToPt(metrics.linePitch) / body;
+        lf = gp < 1.45 ? 1.45 : (gp > 2.1 ? 2.1 : gp);
+      }
       const avail: number = st.y - st.bottom;
-      if ((m.reflow || regulation || m.bannerTop > 0) && total > 0 && total * body * lf > avail) {
-        lf = avail * 0.97 / (total * body);
-        if (lf < 1.3) {
+      // 逐 CEBX 页输出一页 PDF：本页内容放不下时按可用高度收行距
+      if (total > 0 && total * body * lf > avail) {
+        const need: number = avail * 0.97 / (total * body);
+        if (need >= 1.3) {
+          lf = need;
+        } else if (gridPage) {
+          // 该页 token 比原版式行数多时，网格起点放不下重排结果，
+          // 退回默认上边距（与 PdfLayout 默认 top 一致）保证逐页 1:1
+          st.y = ph - 74;
+          const need2: number = (st.y - st.bottom) * 0.97 / (total * body);
+          lf = need2 >= 1.3 ? need2 : 1.3;
+        } else {
           lf = 1.3;
         }
       }
@@ -558,14 +598,7 @@ export class CebxPdf {
   // 断行与测宽
   // ============================================================
   private static charW(ch: string): number {
-    const c: number = ch.charCodeAt(0);
-    if (c === 32) {
-      return 0.3;
-    }
-    if (c >= 0x2E80) {
-      return 1.0;
-    }
-    return 0.5;
+    return PdfWriter.charW(ch);
   }
 
   private static measure(text: string, size: number): number {

@@ -90,6 +90,26 @@ export class PageModel {
   chapters: number[] = [];
 }
 
+/**
+ * 从 PageRes 值池还原的页面几何，对应 Apabi 引擎在 native 侧的版心参数：
+ * GetPageBox(XEK_PAGEBOX_CONTENT) 的左右边距，以及 RenderPage 使用的行位置表。
+ * 字段单位 1/10 mm，0 表示该页未识别出该项。
+ */
+export class PageMetrics {
+  /** 左边距（正文行首 x 的众数）；右页边距与之对称 */
+  leftMargin: number = 0;
+  /** 行网格首行 y（距页顶） */
+  lineTop: number = 0;
+  /** 行网格行距 */
+  linePitch: number = 0;
+  /** 行网格最后一行 y */
+  lineBottom: number = 0;
+
+  hasLineGrid(): boolean {
+    return this.lineTop > 0 && this.linePitch > 0;
+  }
+}
+
 /** 联合公告版头：机关《标题》（…）文号 标题 正文。 */
 class JointHeader {
   banner: string = '';
@@ -472,8 +492,12 @@ export class CebxLayout {
       /^[（(][一二三四五六七八九十0-9]{1,3}[）)]/.test(s);
   }
 
-  /** 整段就是一个标题（如“四、…建议”“第二章 规划与规范”），不是被分页截断的半句。 */
+  /** 整段就是一个标题（如“四、…建议”“第二章 规划与规范”），不是被分页截断的半句。
+   *  注意“第九条”这类条文序号在原版式中与正文同一行，不算独立标题。 */
   private static isHeadingPara(s: string): boolean {
+    if (/^第[一二三四五六七八九十百零〇0-9]{1,4}条$/.test(s)) {
+      return false;
+    }
     return s.length <= 30 && !/[。，；：]/.test(s) && CebxLayout.isHeadingStart(s);
   }
 
@@ -600,6 +624,130 @@ export class CebxLayout {
     }
     const se: number = CebxLayout.stylesEnd(page.sizes);
     return page.sizes.length - se >= page.tokens.length;
+  }
+
+  /**
+   * 从值池还原页面几何。对应 Java 层 GetPageBox/GetDocUnit 之后原本藏在
+   * native 渲染器里的版心计算：
+   *  - 左边距：逐 token x 值落在页宽 6%~20% 区间的众数（正文行首起点）；
+   *  - 行网格：值池按池序检出最长近等差 y 阶梯（见 detectLineGrid）。
+   */
+  static pageMetrics(page: CebxPage): PageMetrics {
+    const pm: PageMetrics = new PageMetrics();
+    const v: number[] = page.sizes;
+    const se: number = CebxLayout.stylesEnd(v);
+    const n: number = page.tokens.length;
+    if (se <= 0) {
+      return pm;
+    }
+    // 左边距按 token 数截取 x 段；个别页 x 段不完整（池长 < 样式+token），
+    // 但行 y 阶梯在池尾，不依赖 x 段，仍可检出
+    if (v.length >= se + n) {
+      const xs: number[] = v.slice(se, se + n);
+      const lo: number = page.pageWidth * 0.06;
+      const hi: number = page.pageWidth * 0.2;
+      const hist: Map<number, number> = new Map<number, number>();
+      for (let i = 0; i < xs.length; i++) {
+        const x: number = xs[i];
+        if (x > lo && x < hi) {
+          const k: number = Math.round(x);
+          const old: number | undefined = hist.get(k);
+          hist.set(k, old === undefined ? 1 : old + 1);
+        }
+      }
+      // 左边距取最靠左的高频 x（≥4 次）。段首行缩进只会让起点更靠右，
+      // 取众数会在短段落多的页面上误选缩进后的起点（wuxi3 p5/p7-p9、jiangmen p14 实测）。
+      let best: number = 0;
+      let bestCnt: number = 0;
+      for (const k of Array.from(hist.keys()).sort((a: number, b: number) => a - b)) {
+        const c: number = hist.get(k) as number;
+        if (c >= 4) {
+          best = k;
+          bestCnt = c;
+          break;
+        }
+      }
+      if (bestCnt >= 4) {
+        pm.leftMargin = best;
+      }
+    }
+    const grid: number[] = CebxLayout.detectLineGrid(v, se, page.pageHeight);
+    if (grid.length === 3) {
+      pm.lineTop = grid[0];
+      pm.linePitch = grid[1];
+      pm.lineBottom = grid[2];
+    }
+    return pm;
+  }
+
+  /**
+   * 在样式块之后的值池里检出“行 y 阶梯”：按池序去重后最长的近等差递增段。
+   * 值池并非 [x 数组][y 数组]，而是逐字 x、逐行 y、表格行线、页脚等多组数值
+   * 按池序交错（各页 x 个数也不等于 token 数），所以不能按 token 数切片，
+   * 只能在整池上找阶梯。同一行的 y 会按 CGTransform 段数连续重复（去重合并），
+   * 换行间距偶有接近一行的偏差（如 qingtian 的 186 单位段距）。
+   * 返回 [首行 y, 行距, 末行 y]；未识别返回空数组。
+   */
+  private static detectLineGrid(v: number[], se: number, pageH: number): number[] {
+    const ys: number[] = [];
+    for (let i = se; i < v.length; i++) {
+      const y: number = v[i];
+      if (y <= 20 || y >= pageH - 20) {
+        continue;
+      }
+      if (ys.length > 0 && Math.abs(ys[ys.length - 1] - y) < 2) {
+        continue;
+      }
+      ys.push(y);
+    }
+    if (ys.length < 6) {
+      return [];
+    }
+    let bestS: number = -1;
+    let bestE: number = -1;
+    let bestScore: number = 0;
+    let bestPitch: number = 0;
+    let s: number = 0;
+    for (let i = 1; i <= ys.length; i++) {
+      const diff: number = i < ys.length ? ys[i] - ys[i - 1] : -1;
+      if (i < ys.length && diff >= 40 && diff <= 220) {
+        continue;
+      }
+      if (i - s >= 6) {
+        const diffs: number[] = [];
+        for (let k = s + 1; k < i; k++) {
+          diffs.push(ys[k] - ys[k - 1]);
+        }
+        diffs.sort((a: number, b: number) => a - b);
+        const pitch: number = diffs[Math.floor(diffs.length / 2)];
+        if (pitch >= 60 && pitch <= 180) {
+          let good: number = 0;
+          for (let k = 0; k < diffs.length; k++) {
+            if (Math.abs(diffs[k] - pitch) <= pitch * 0.25) {
+              good++;
+            }
+          }
+          const ratio: number = good / diffs.length;
+          const score: number = (i - s) * ratio;
+          if (ratio >= 0.6 && score > bestScore) {
+            bestScore = score;
+            bestS = s;
+            bestE = i - 1;
+            bestPitch = pitch;
+          }
+        }
+      }
+      s = i;
+    }
+    if (bestS < 0 || bestScore < 6) {
+      return [];
+    }
+    // 正文首行应落在页面上部，末行需越过页面中部；
+    // 否则多半是表格行线或图形刻度，不是正文行网格
+    if (ys[bestS] > pageH * 0.35 || ys[bestE] < pageH * 0.4) {
+      return [];
+    }
+    return [ys[bestS], bestPitch, ys[bestE]];
   }
 
   private static stylesEnd(v: number[]): number {
@@ -1381,7 +1529,13 @@ export class CebxLayout {
         const prev: string = out[out.length - 1];
         if (!CebxLayout.isParaEnd(prev) && !CebxLayout.isHeadingPara(prev) &&
           !CebxLayout.isHeadingStart(t) && !CebxLayout.startsWithField(t)) {
-          out[out.length - 1] = prev + t;
+          // 条文序号与内容在原版池中是“第X条”+两个半角空格值（仿宋 0.5em×2=1em），
+          // 排版还原为一个全角空格，与章标题的“第一章　总则”体例一致。
+          if (/^第[一二三四五六七八九十百零〇0-9]{1,4}条$/.test(prev)) {
+            out[out.length - 1] = prev + '\u3000' + t;
+          } else {
+            out[out.length - 1] = prev + t;
+          }
           continue;
         }
       }
@@ -1589,7 +1743,10 @@ export class CebxLayout {
     }
     for (let i = 0; i < tokens.length; i++) {
       const t: string = tokens[i];
-      if (t.length > 1 && t.indexOf(' ') >= 0 && /^[-0-9.\s]+$/.test(t)) {
+      // 纯坐标数字串（形如 "-1071.091 -326.73"）跳过；纯空格值不是坐标残留，
+      // 它可能是“第X条”与正文之间的分隔（本应拆字段），不能在这里吞掉。
+      if (t.length > 1 && t.indexOf(' ') >= 0 && !CebxLayout.isSpaceToken(t) &&
+        /^[-0-9.\s]+$/.test(t)) {
         junk[i] = true;
         continue;
       }

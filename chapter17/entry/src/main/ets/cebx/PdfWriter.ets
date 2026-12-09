@@ -1,9 +1,11 @@
 /**
  * 极简 PDF 生成器（纯 TS，无三方依赖）。
  *
- * 中文采用 Type0 CID 字体 STSong-Light + UniGB-UCS2-H 预定义 CMap，
- * 不嵌字体文件：代码串即 UCS-2 码位，pdf.js 按 CMap 映射后用系统字体回退绘制。
- * 附带 ToUnicode，保证文字可复制/可回退。
+ * 默认中文用 Type0 CID 字体 STSong-Light + UniGB-UCS2-H 预定义 CMap（不嵌字库）；
+ * 若通过 addEmbeddedFont/字体路由提供了 CEBX 包内子集字面（EFC），则按字路由：
+ * TrueType 原字节嵌入（FontFile2）+ Identity-H（CID=GID），/W 按排版模型字宽声明，
+ * 保证行内定位与测量一致；缺字回退 STSong-Light。
+ * 各字体附 ToUnicode，保证文字可复制。
  * 图片只支持 JPEG（DCTDecode 原字节内嵌，不重编码）。
  */
 
@@ -140,6 +142,57 @@ export class PdfJpeg {
   }
 }
 
+/** 嵌入的 CEBX 子集字面（TrueType 原字节，CID=GID）。 */
+export class PdfEmbedFont {
+  name: string;
+  psName: string;
+  data: Uint8Array;
+  upem: number;
+  ascent: number;
+  descent: number;
+  bbox: number[];
+  cmap: Map<number, number>;
+  outlines: Set<number>;
+  /** gid -> Unicode 码位（绘制时登记，用于 ToUnicode） */
+  usedGids: Map<number, number> = new Map<number, number>();
+  /** gid 的登记顺序（/W 与 ToUnicode 按此输出） */
+  gidOrder: number[] = [];
+
+  constructor(name: string, psName: string, data: Uint8Array, upem: number, ascent: number,
+    descent: number, bbox: number[], cmap: Map<number, number>, outlines: Set<number>) {
+    this.name = name;
+    this.psName = psName;
+    this.data = data;
+    this.upem = upem;
+    this.ascent = ascent;
+    this.descent = descent;
+    this.bbox = bbox;
+    this.cmap = cmap;
+    this.outlines = outlines;
+  }
+
+  /** cmap 有映射且 glyf 有轮廓才可用于渲染。 */
+  has(code: number): boolean {
+    const g: number | undefined = this.cmap.get(code);
+    if (g === undefined || g <= 0) {
+      return false;
+    }
+    return this.outlines.has(g);
+  }
+
+  gidOf(code: number): number {
+    const g: number | undefined = this.cmap.get(code);
+    return g === undefined ? 0 : g;
+  }
+
+  use(gid: number, code: number): void {
+    if (!this.usedGids.has(gid)) {
+      this.usedGids.set(gid, code);
+      this.gidOrder.push(gid);
+    }
+  }
+}
+
 /** 一页的内容流构建器（PDF 坐标：原点左下，y 向上）。 */
 export class PdfCanvas {
   private ops: string = '';
@@ -154,7 +207,6 @@ export class PdfCanvas {
     if (text === '') {
       return;
     }
-    const hex: string = this.writer.hexUcs2(text);
     const color: string = PdfCanvas.fmt(r) + ' ' + PdfCanvas.fmt(g) + ' ' + PdfCanvas.fmt(b);
     this.ops += color + ' rg\n';
     if (bold) {
@@ -163,9 +215,44 @@ export class PdfCanvas {
     } else {
       this.ops += '0 Tr\n';
     }
-    this.ops += 'BT /F1 ' + PdfCanvas.fmt(size) + ' Tf 1 0 0 1 ' +
-      PdfCanvas.fmt(x) + ' ' + PdfCanvas.fmt(y) + ' Tm <' + hex + '> Tj ET\n';
+    const router: ((code: number, bold: boolean) => PdfEmbedFont | null) | null = this.writer.fontRouter();
+    if (router === null) {
+      this.ops += this.runText('/F1', x, y, size, this.writer.hexUcs2(text));
+    } else {
+      // 按字面把文本切成 run：每个 run 用各自字体，run 起点按排版模型测宽定位
+      let i: number = 0;
+      let prefix: number = 0;
+      while (i < text.length) {
+        const font: PdfEmbedFont | null = router(text.charCodeAt(i), bold);
+        let j: number = i + 1;
+        while (j < text.length && router(text.charCodeAt(j), bold) === font) {
+          j++;
+        }
+        const runX: number = x + prefix;
+        if (font === null) {
+          this.ops += this.runText('/F1', runX, y, size, this.writer.hexUcs2(text.substring(i, j)));
+        } else {
+          let hex: string = '';
+          for (let k = i; k < j; k++) {
+            const c: number = text.charCodeAt(k);
+            const gid: number = font.gidOf(c);
+            font.use(gid, c);
+            hex += PdfWriter.hex4(gid);
+          }
+          this.ops += this.runText('/' + font.name, runX, y, size, hex);
+        }
+        for (let k = i; k < j; k++) {
+          prefix += PdfWriter.charW(text.charAt(k)) * size;
+        }
+        i = j;
+      }
+    }
     this.ops += '0 Tr\n';
+  }
+
+  private runText(fontName: string, x: number, y: number, size: number, hex: string): string {
+    return 'BT ' + fontName + ' ' + PdfCanvas.fmt(size) + ' Tf 1 0 0 1 ' +
+      PdfCanvas.fmt(x) + ' ' + PdfCanvas.fmt(y) + ' Tm <' + hex + '> Tj ET\n';
   }
 
   /** 实心矩形。 */
@@ -213,8 +300,11 @@ export class PdfWriter {
   private pageDims: number[][] = [];
   private images: PdfJpeg[] = [];
   private imageNames: string[] = [];
-  /** 用到的字符（码位 -> 自身），生成 ToUnicode */
+  /** 用到的字符（码位 -> 自身），生成 STSong 的 ToUnicode */
   private used: Uint8Array = new Uint8Array(65536);
+  /** 嵌入字面（资源名依次 F2、F3…） */
+  private fonts: PdfEmbedFont[] = [];
+  private router: ((code: number, bold: boolean) => PdfEmbedFont | null) | null = null;
 
   constructor(pageW: number, pageH: number) {
     this.pageW = pageW;
@@ -243,6 +333,37 @@ export class PdfWriter {
     return name;
   }
 
+  /** 登记一个嵌入字面，返回运行期句柄（资源名 F2 起）。 */
+  addEmbeddedFont(psName: string, data: Uint8Array, upem: number, ascent: number,
+    descent: number, bbox: number[], cmap: Map<number, number>,
+    outlines: Set<number>): PdfEmbedFont {
+    const name: string = 'F' + (this.fonts.length + 2);
+    const f: PdfEmbedFont = new PdfEmbedFont(name, psName, data, upem, ascent, descent,
+      bbox, cmap, outlines);
+    this.fonts.push(f);
+    return f;
+  }
+
+  setFontRouter(fn: (code: number, bold: boolean) => PdfEmbedFont | null): void {
+    this.router = fn;
+  }
+
+  fontRouter(): ((code: number, bold: boolean) => PdfEmbedFont | null) | null {
+    return this.router;
+  }
+
+  /** 排版模型字宽（em）：空格 0.3、CJK 1.0、其余 0.5。 */
+  static charW(ch: string): number {
+    const c: number = ch.charCodeAt(0);
+    if (c === 32) {
+      return 0.3;
+    }
+    if (c >= 0x2E80) {
+      return 1.0;
+    }
+    return 0.5;
+  }
+
   hexUcs2(text: string): string {
     let s: string = '';
     for (let i = 0; i < text.length; i++) {
@@ -253,7 +374,7 @@ export class PdfWriter {
     return s;
   }
 
-  private static hex4(v: number): string {
+  static hex4(v: number): string {
     const tab: string = '0123456789ABCDEF';
     return tab.charAt((v >> 12) & 15) + tab.charAt((v >> 8) & 15) +
       tab.charAt((v >> 4) & 15) + tab.charAt(v & 15);
@@ -265,9 +386,11 @@ export class PdfWriter {
     sink.bytes(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
 
     const offsets: number[] = [0];
-    const objCount: number = 6 + this.images.length + this.pages.length * 2;
+    const fontObjs: number = this.fonts.length * 5;
+    const objCount: number = 6 + fontObjs + this.images.length + this.pages.length * 2;
     const kids: string = this.pageKids();
     const toUni: string = this.buildToUnicode();
+    const fontDict: string = this.fontDict();
 
     this.beginObj(sink, offsets, 1);
     sink.ascii('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
@@ -295,9 +418,46 @@ export class PdfWriter {
     sink.bytes(tb);
     sink.ascii('endstream\nendobj\n');
 
+    for (let i = 0; i < this.fonts.length; i++) {
+      const f: PdfEmbedFont = this.fonts[i];
+      const num: number = 7 + i * 5;
+      this.beginObj(sink, offsets, num);
+      sink.ascii('<< /Type /Font /Subtype /Type0 /BaseFont /' + f.psName +
+        ' /Encoding /Identity-H /DescendantFonts [' + (num + 1) + ' 0 R] ' +
+        '/ToUnicode ' + (num + 4) + ' 0 R >>\nendobj\n');
+
+      this.beginObj(sink, offsets, num + 1);
+      sink.ascii('<< /Type /Font /Subtype /CIDFontType2 /BaseFont /' + f.psName +
+        ' /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> ' +
+        '/FontDescriptor ' + (num + 2) + ' 0 R /CIDToGIDMap /Identity /DW 1000' +
+        this.widthArray(f) + ' >>\nendobj\n');
+
+      this.beginObj(sink, offsets, num + 2);
+      const k: number = 1000 / f.upem;
+      sink.ascii('<< /Type /FontDescriptor /FontName /' + f.psName + ' /Flags 4 ' +
+        '/FontBBox [' + PdfWriter.scaled(f.bbox[0], k) + ' ' + PdfWriter.scaled(f.bbox[1], k) + ' ' +
+        PdfWriter.scaled(f.bbox[2], k) + ' ' + PdfWriter.scaled(f.bbox[3], k) + '] ' +
+        '/ItalicAngle 0 /Ascent ' + PdfWriter.scaled(f.ascent, k) +
+        ' /Descent ' + PdfWriter.scaled(f.descent, k) +
+        ' /CapHeight ' + PdfWriter.scaled(f.ascent, k) + ' /StemV 80 ' +
+        '/FontFile2 ' + (num + 3) + ' 0 R >>\nendobj\n');
+
+      this.beginObj(sink, offsets, num + 3);
+      sink.ascii('<< /Length ' + f.data.length + ' /Length1 ' + f.data.length + ' >>\nstream\n');
+      sink.bytes(f.data);
+      sink.ascii('\nendstream\nendobj\n');
+
+      this.beginObj(sink, offsets, num + 4);
+      const ftu: Uint8Array = asciiBytes(this.buildFontToUnicode(f));
+      sink.ascii('<< /Length ' + ftu.length + ' >>\nstream\n');
+      sink.bytes(ftu);
+      sink.ascii('endstream\nendobj\n');
+    }
+
+    const imgBase: number = 7 + fontObjs;
     for (let i = 0; i < this.images.length; i++) {
       const img: PdfJpeg = this.images[i];
-      const num: number = 7 + i;
+      const num: number = imgBase + i;
       this.beginObj(sink, offsets, num);
       const cs: string = img.components === 1 ? '/DeviceGray' : '/DeviceRGB';
       const filter: string = img.filter === '' ? '' : ' /Filter /' + img.filter;
@@ -308,7 +468,7 @@ export class PdfWriter {
       sink.ascii('\nendstream\nendobj\n');
     }
 
-    const base: number = 7 + this.images.length;
+    const base: number = imgBase + this.images.length;
     for (let i = 0; i < this.pages.length; i++) {
       const pageNum: number = base + i * 2;
       const contentNum: number = pageNum + 1;
@@ -317,7 +477,7 @@ export class PdfWriter {
       this.beginObj(sink, offsets, pageNum);
       sink.ascii('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' +
         PdfCanvas.fmt(dim[0]) + ' ' + PdfCanvas.fmt(dim[1]) + '] ' +
-        '/Resources << /Font << /F1 3 0 R >> /XObject << ' + this.xobjectDict() + ' >> >> ' +
+        '/Resources << /Font << ' + fontDict + ' >> /XObject << ' + this.xobjectDict() + ' >> >> ' +
         '/Contents ' + contentNum + ' 0 R >>\nendobj\n');
       this.beginObj(sink, offsets, contentNum);
       sink.ascii('<< /Length ' + cb.length + ' >>\nstream\n');
@@ -340,8 +500,38 @@ export class PdfWriter {
     return sink.concat();
   }
 
+  private static scaled(v: number, k: number): number {
+    return Math.round(v * k);
+  }
+
+  /** /W：按排版模型字宽声明（1/1000 em），与 measure() 完全一致。 */
+  private widthArray(f: PdfEmbedFont): string {
+    if (f.gidOrder.length === 0) {
+      return '';
+    }
+    let s: string = ' /W [';
+    for (let i = 0; i < f.gidOrder.length; i++) {
+      const gid: number = f.gidOrder[i];
+      const code: number | undefined = f.usedGids.get(gid);
+      let w: number = 1000;
+      if (code !== undefined) {
+        w = Math.round(PdfWriter.charW(String.fromCharCode(code)) * 1000);
+      }
+      s += ' ' + gid + ' [' + w + ']';
+    }
+    return s + ' ]';
+  }
+
+  private fontDict(): string {
+    let s: string = '/F1 3 0 R';
+    for (let i = 0; i < this.fonts.length; i++) {
+      s += ' /' + this.fonts[i].name + ' ' + (7 + i * 5) + ' 0 R';
+    }
+    return s;
+  }
+
   private pageKids(): string {
-    const base: number = 7 + this.images.length;
+    const base: number = 7 + this.fonts.length * 5 + this.images.length;
     let s: string = '';
     for (let i = 0; i < this.pages.length; i++) {
       if (i > 0) {
@@ -353,12 +543,13 @@ export class PdfWriter {
   }
 
   private xobjectDict(): string {
+    const base: number = 7 + this.fonts.length * 5;
     let s: string = '';
     for (let i = 0; i < this.imageNames.length; i++) {
       if (i > 0) {
         s += ' ';
       }
-      s += '/' + this.imageNames[i] + ' ' + (7 + i) + ' 0 R';
+      s += '/' + this.imageNames[i] + ' ' + (base + i) + ' 0 R';
     }
     return s;
   }
@@ -380,6 +571,43 @@ export class PdfWriter {
       '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n' +
       '/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n' +
       '1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n';
+    s += PdfWriter.bfChars(codes);
+    s += 'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n';
+    return s;
+  }
+
+  /** 嵌入字体的 ToUnicode：GID -> Unicode。 */
+  private buildFontToUnicode(f: PdfEmbedFont): string {
+    const gids: number[] = [];
+    const codes: number[] = [];
+    for (let i = 0; i < f.gidOrder.length; i++) {
+      const gid: number = f.gidOrder[i];
+      const code: number | undefined = f.usedGids.get(gid);
+      if (code !== undefined && code >= 0 && code < 65536) {
+        gids.push(gid);
+        codes.push(code);
+      }
+    }
+    let s: string = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n' +
+      '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n' +
+      '/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n' +
+      '1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n';
+    let i: number = 0;
+    while (i < gids.length) {
+      const n: number = Math.min(100, gids.length - i);
+      s += n + ' beginbfchar\n';
+      for (let k = 0; k < n; k++) {
+        s += '<' + PdfWriter.hex4(gids[i + k]) + '> <' + PdfWriter.hex4(codes[i + k]) + '>\n';
+      }
+      s += 'endbfchar\n';
+      i += n;
+    }
+    s += 'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n';
+    return s;
+  }
+
+  private static bfChars(codes: number[]): string {
+    let s: string = '';
     let i: number = 0;
     while (i < codes.length) {
       const n: number = Math.min(100, codes.length - i);
@@ -391,7 +619,6 @@ export class PdfWriter {
       s += 'endbfchar\n';
       i += n;
     }
-    s += 'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n';
     return s;
   }
 }

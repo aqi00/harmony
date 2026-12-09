@@ -1,4 +1,4 @@
-import { Bytes } from '../ceb/Bytes';
+import { Bytes } from './Bytes';
 import { Inflate, InflateResult } from './Inflate';
 
 /**
@@ -269,6 +269,10 @@ export class XdaPackage {
   private static shouldDecode(name: string, compLen: number): boolean {
     const low: string = name.toLowerCase();
     if (low.endsWith('.xml')) {
+      return true;
+    }
+    // EFC 是文档子集字库（一至数 MB），嵌入 PDF 需要原始字节
+    if (low.endsWith('.efc')) {
       return true;
     }
     if (low.endsWith('.jpg') || low.endsWith('.jpeg')) {
