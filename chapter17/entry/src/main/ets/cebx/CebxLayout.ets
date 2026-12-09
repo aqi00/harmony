@@ -22,6 +22,10 @@ export class TypeSizes {
 export class LayoutLine {
   text: string = '';
   x: number = 0;
+  /** 行末字起点 x（用于推算原版行容量） */
+  x1: number = 0;
+  /** 按行内字距推算的原版行容量（全角字数；0 表示不可测） */
+  em: number = 0;
   y: number = 0;
   size: number = 15.874;
   bold: boolean = false;
@@ -84,6 +88,8 @@ export class PageModel {
   lines: LayoutLine[] = [];
   /** 本页正文由逐字页重排而来（行距需按可用高度自适应） */
   reflow: boolean = false;
+  /** 逐字页原版行容量（全角字数；0 表示未识别，按 156mm 版心） */
+  capEm: number = 0;
   /** 首段是上一页未完段落的续排（首行不缩进） */
   contFromPrev: boolean = false;
   /** 章标题段落下标（法规体例：第X章 居中加粗） */
@@ -376,6 +382,9 @@ export class CebxLayout {
     if (CebxLayout.isPerCharPage(page)) {
       const lines: LayoutLine[] = CebxLayout.buildLines(page, ts, consumed);
       const text: string = CebxLayout.joinText(page, consumed);
+      if (lines.length > 0) {
+        m.capEm = CebxLayout.pageCapEm(page, lines);
+      }
       // 版记页（印发/经办人）保留坐标逐行输出；含较多西文的技术文档也保持原行位置
       let latin: number = 0;
       for (let k = 0; k < text.length; k++) {
@@ -527,7 +536,28 @@ export class CebxLayout {
       }
     }
     if (bestCount > 0) {
-      t.body = parseFloat(bestKey);
+      // 平票（jiangmen p2：15.02 与 15.87 各 3 次）：用逐字行内 x 间距裁决
+      let key: string = bestKey;
+      if (CebxLayout.isPerCharPage(page)) {
+        const tied: string[] = [];
+        for (const k of Array.from(freq.keys())) {
+          if (freq.get(k) === bestCount) {
+            tied.push(k);
+          }
+        }
+        if (tied.length > 1) {
+          const ps: number = CebxLayout.xPitchSize(page);
+          let bestDiff: number = 1e9;
+          for (let i = 0; i < tied.length; i++) {
+            const d: number = Math.abs(parseFloat(tied[i]) - ps);
+            if (d < bestDiff) {
+              bestDiff = d;
+              key = tied[i];
+            }
+          }
+        }
+      }
+      t.body = parseFloat(key);
     }
     // 表格正文字号通常是页面里出现次数最多的小字号（如 9.921）
     let modeCount: number = 0;
@@ -565,6 +595,27 @@ export class CebxLayout {
       t.banner = bannerMax;
     }
     return t;
+  }
+
+  /** 逐字页：用行内相邻字的 x 间距中位数推算正文字号（x 段按 token 对齐）。 */
+  private static xPitchSize(page: CebxPage): number {
+    const se: number = CebxLayout.stylesEnd(page.sizes);
+    const n: number = page.tokens.length;
+    if (se <= 0 || page.sizes.length < se + n) {
+      return 0;
+    }
+    const v: number[] = page.sizes;
+    const diffs: number[] = [];
+    for (let i = se + 1; i < se + n; i++) {
+      const d: number = v[i] - v[i - 1];
+      if (d > 25 && d < 90) {
+        diffs.push(d);
+      }
+    }
+    if (diffs.length < 10) {
+      return 0;
+    }
+    return CebxLayout.median(diffs) / 3.528;
   }
 
   // ============================================================
@@ -823,6 +874,24 @@ export class CebxLayout {
       let size: number = CebxLayout.lineSize(lineXs[i], styles, body);
       l.size = size;
       l.bold = size > body * 1.12;
+      // 行容量：行内多数相邻字距为正文全角字距时，跨度/字距即原版每行全角字数
+      const lx: number[] = lineXs[i];
+      if (lx.length >= 6) {
+        l.x1 = lx[lx.length - 1];
+        const ds: number[] = [];
+        for (let k = 1; k < lx.length; k++) {
+          const d: number = lx[k] - lx[k - 1];
+          if (d > 25 && d < 70) {
+            ds.push(d);
+          }
+        }
+        if (ds.length * 2 >= lx.length - 1) {
+          const p: number = CebxLayout.median(ds);
+          if (p >= 30) {
+            l.em = (l.x1 - l.x) / p + 1;
+          }
+        }
+      }
     }
 
     // 标题换行后的残余（如“查报告”）常与正文首行同处一行，按“年”起点切回标题
@@ -888,6 +957,47 @@ export class CebxLayout {
       lines[i].y = y0 + i * pitch;
     }
     return lines;
+  }
+
+  /** 原版行容量：取行首在最左高频 x 上的行，按行内字距折算每行全角字数。 */
+  private static pageCapEm(page: CebxPage, lines: LayoutLine[]): number {
+    let ml: number = CebxLayout.pageMetrics(page).leftMargin;
+    if (ml <= 0) {
+      const hist: Map<number, number> = new Map<number, number>();
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].em <= 0) {
+          continue;
+        }
+        const k: number = Math.round(lines[i].x);
+        const old: number | undefined = hist.get(k);
+        hist.set(k, old === undefined ? 1 : old + 1);
+      }
+      let bestCnt: number = 0;
+      for (const k of Array.from(hist.keys())) {
+        const c: number = hist.get(k) as number;
+        if (c > bestCnt) {
+          bestCnt = c;
+          ml = k;
+        }
+      }
+    }
+    let maxEm: number = 0;
+    let cnt: number = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const l: LayoutLine = lines[i];
+      if (l.em < 20 || Math.abs(l.x - ml) > 10) {
+        continue;
+      }
+      cnt++;
+      if (l.em > maxEm) {
+        maxEm = l.em;
+      }
+    }
+    if (cnt < 4) {
+      return 0;
+    }
+    const cap: number = Math.round(maxEm);
+    return cap >= 20 && cap <= 60 ? cap : 0;
   }
 
   /** 逐字坐标页重排：识别标题，其余文本按“序号 / 句号”切段，跨页段落用 state.carry 续接。 */
@@ -1031,10 +1141,63 @@ export class CebxLayout {
     const res: string[] = [];
     for (let i = 0; i < out.length; i++) {
       if (out[i] !== '') {
-        res.push(out[i]);
+        CebxLayout.pushWithHeading(res, out[i]);
       }
     }
     return res;
+  }
+
+  /** 序号段的小标题单独成段：原版标题后常无标点（如“（二）直接原因情人服装店…”），
+   *  按标题特征切出；剩余正文保持原段落，不再细分。 */
+  private static pushWithHeading(res: string[], p: string): void {
+    const he: number = CebxLayout.headingEnd(p);
+    if (he > 0 && he < p.length) {
+      res.push(p.substring(0, he));
+      res.push(p.substring(he));
+    } else {
+      res.push(p);
+    }
+  }
+
+  /** 段首序号段的标题结尾位置；-1 表示不是序号段或标题无法识别。 */
+  private static headingEnd(p: string): number {
+    if (p.length < 4 || !CebxLayout.isMarkerAt(p, 0)) {
+      return -1;
+    }
+    // 人员类标题以“（N人）”结尾：“（一）不予追究责任人员（2人）李荣波…”
+    const rp: RegExpExecArray | null = /（[0-9]{1,3}人）/.exec(p);
+    if (rp !== null && rp.index >= 2 && rp.index <= 30) {
+      const e: number = rp.index + rp[0].length;
+      if (e < p.length) {
+        return e;
+      }
+    }
+    // 原因/性质类标题后直接接正文：“（一）起火原因分析根据…”“（四）事故性质经…”
+    const kw: string[] = ['原因分析', '直接原因', '间接原因', '主要原因', '事故性质'];
+    for (let i = 0; i < kw.length; i++) {
+      const k: number = p.indexOf(kw[i]);
+      if (k >= 2 && k <= 12) {
+        let e: number = k + kw[i].length;
+        if (e < p.length && p.charAt(e) === '。') {
+          e++;
+        }
+        if (e < p.length) {
+          return e;
+        }
+        break;
+      }
+    }
+    // “二、事故发生经过……情况2015年6月3日…”：标题后直接接日期
+    const dm: RegExpExecArray | null = /(19|20)[0-9]{2}年[0-9]{1,2}月[0-9]{1,2}日/.exec(p);
+    if (dm !== null && dm.index >= 6 && dm.index <= 30) {
+      return dm.index;
+    }
+    // 短标题句：“2、贤洲居委会……不到位。贤洲居委会未能…”
+    const dot: number = p.indexOf('。');
+    if (dot >= 4 && dot <= 34 && dot + 1 < p.length) {
+      return dot + 1;
+    }
+    return -1;
   }
 
   private static findMarker(s: string): number {

@@ -129,7 +129,11 @@ export class CebxPdf {
     let mr: number = ml;
     if (!m.isTable && body > 0) {
       const bodyMm: number = body * 0.352778;
-      const cap: number = Math.max(10, Math.round(156.0 / bodyMm));
+      let cap: number = Math.max(10, Math.round(156.0 / bodyMm));
+      // 逐字页实测的原版行容量（如联合公告 148mm 版心 = 35/40 字）优先
+      if (m.capEm >= 20 && m.capEm < cap) {
+        cap = m.capEm;
+      }
       const maxCw: number = pw - ml - 36;
       mr = pw - ml - Math.min(cap * body + 0.5, maxCw);
     }
