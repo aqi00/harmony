@@ -1,13 +1,13 @@
 
 <h1 align="center">
-  Wanneng Reader
+  Hongtu Reader
 </h1>
 
 <h3 align="center">
-  一个支持格式最全的鸿蒙电子书阅读器
+  鸿图阅读器，一个支持格式最全的鸿蒙电子书APP
 </h3>
 
-## 特色
+## 特色功能
 
 - 支持浏览阅读的电子文档格式：
   - Office文档 (**.docx**, **.xlsx**, **.pptx**, **.vsdx**)
@@ -23,7 +23,7 @@
 
 下载本仓库的 harmony 项目源码并解压，然后打开 DevEco Studio （不低于 6.0.0 Release 版本），依次选择菜单 File → Open ，在弹出的文件对话框中选择 harmony 下的 chapter17 目录，再单击对话框下方的 OK 按钮，即可导入万能电子书阅读器的鸿蒙 APP 工程。
 
-## 截图
+## 浏览截图
 
 <div align="center">
   <b>打开DjVu古籍</b>
