@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <EInvoice>
     <Header>
-        <EIid>26359134682001721794</EIid>
+        <EIid>26359134682001721234</EIid>
         <EInvoiceTag>SWEI3500</EInvoiceTag>
         <Version>0.37</Version>
         <InherentLabel>
@@ -89,7 +89,7 @@
         <AuthenticationMethods>01</AuthenticationMethods>
     </SellerAuthentication>
     <TaxSupervisionInfo>
-        <InvoiceNumber>26359134682001721794</InvoiceNumber>
+        <InvoiceNumber>26359134682001721234</InvoiceNumber>
         <IssueTime>2026-08-02</IssueTime>
         <TaxBureauCode>13500000000</TaxBureauCode>
         <TaxBureauName>国家税务总局福建省税务局</TaxBureauName>

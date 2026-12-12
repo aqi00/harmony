@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <EInvoice>
     <Header>
-        <EIid>26948731111058219241</EIid>
+        <EIid>26948731111058211234</EIid>
         <EInvoiceTag>SWEI3502</EInvoiceTag>
         <Version>0.37</Version>
         <InherentLabel>
@@ -134,7 +134,7 @@
         <AuthenticationMethods>01</AuthenticationMethods>
     </SellerAuthentication>
     <TaxSupervisionInfo>
-        <InvoiceNumber>26948731111058219241</InvoiceNumber>
+        <InvoiceNumber>26948731111058211234</InvoiceNumber>
         <IssueTime>2026-08-02</IssueTime>
         <TaxBureauCode>13502000000</TaxBureauCode>
         <TaxBureauName>国家税务总局厦门市税务局</TaxBureauName>
